@@ -47,6 +47,7 @@ Do not mark a feature complete solely because the UI works.
 - Implement upload authorization.
 - Implement MIME and size validation.
 - Implement recording deletion.
+- Current status: authenticated raw-body upload, local development filesystem storage, metadata persistence, ownership-scoped deletion, and dashboard recording/file selection are implemented. The migration must be applied to each development database before use. Local storage is not production-ready; duration is client-reported and not server-decoded.
 
 ### Slice 4: Transcription
 

@@ -25,6 +25,18 @@ const sessionSelection = {
   completedAt: true,
   createdAt: true,
   scenario: { select: scenarioSelection },
+  recordings: {
+    where: { retentionStatus: { not: "DELETED" } },
+    select: {
+      id: true,
+      mimeType: true,
+      byteSize: true,
+      durationSeconds: true,
+      retentionStatus: true,
+      createdAt: true,
+    },
+    orderBy: { createdAt: "asc" },
+  },
 } as const;
 
 export class PrismaPracticeRepository implements PracticeRepository {

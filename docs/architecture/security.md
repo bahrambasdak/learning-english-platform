@@ -77,11 +77,12 @@ Do not:
 
 - Validate MIME type and file size.
 - Generate server-controlled storage keys.
-- Use short-lived upload or download authorization.
-- Reject unexpected file types.
-- Apply a storage lifecycle policy.
-- Delete the storage object through an explicit workflow.
-- Mark database metadata deleted consistently.
+- Accept only the supported audio MIME types and check basic file signatures; signature checks do not fully decode or prove the content is safe.
+- Enforce a 25 MiB request limit and a 1-600 second client-reported duration. The duration is not independently verified, so it must not be treated as a tamper-proof limit.
+- Scope upload and deletion to the authenticated owner and an eligible session.
+- The current development adapter stores files on the local filesystem. It is not suitable for production, shared hosting, or multi-instance deployment; production must use a durable storage adapter and lifecycle policy.
+- Upload bodies are buffered in API memory up to the configured per-request limit. Apply concurrency limits or streaming storage before exposing uploads to significant traffic.
+- Delete the storage object through an explicit workflow, preserve retryable failure status, and mark database metadata deleted only after storage deletion succeeds.
 
 ## Transcript and Learning Data
 

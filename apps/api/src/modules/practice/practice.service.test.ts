@@ -61,6 +61,7 @@ class InMemoryPracticeRepository implements PracticeRepository {
       id: randomUUID(),
       status: "DRAFT",
       scenario: { ...scenario, id: scenarioId },
+      recordings: [],
       startedAt: new Date("2026-01-01T00:00:00.000Z"),
       completedAt: null,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),

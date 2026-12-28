@@ -3,6 +3,7 @@ import type {
   ListScenariosQuery,
   ListSessionsQuery,
 } from "./practice.schemas.js";
+import type { RecordingSummary } from "./recording.service.js";
 
 export type PracticeDifficulty = "BEGINNER" | "INTERMEDIATE" | "ADVANCED";
 
@@ -19,6 +20,7 @@ export interface PracticeSession {
   id: string;
   status: LearningSessionStatus;
   scenario: PracticeScenario;
+  recordings: RecordingSummary[];
   startedAt: Date;
   completedAt: Date | null;
   createdAt: Date;

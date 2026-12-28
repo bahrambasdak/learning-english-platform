@@ -6,6 +6,8 @@ import { createIdentityRouter } from "./modules/identity/identity.routes.js";
 import type { IdentityServiceContract } from "./modules/identity/identity.service.js";
 import { createPracticeRouter } from "./modules/practice/practice.routes.js";
 import type { PracticeServiceContract } from "./modules/practice/practice.service.js";
+import { createRecordingRouter } from "./modules/practice/recording.routes.js";
+import type { RecordingServiceContract } from "./modules/practice/recording.service.js";
 import { sendApiError } from "./shared/api-error.js";
 
 export const healthResponseSchema = z.object({
@@ -24,6 +26,7 @@ function isInvalidJsonError(error: unknown): boolean {
 interface AppOptions {
   identityService?: IdentityServiceContract;
   practiceService?: PracticeServiceContract;
+  recordingService?: RecordingServiceContract;
   webOrigin?: string;
 }
 
@@ -42,8 +45,14 @@ export function createApp(options: AppOptions = {}): Express {
     if (origin === webOrigin) {
       response.setHeader("access-control-allow-origin", webOrigin);
       response.setHeader("access-control-allow-credentials", "true");
-      response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
-      response.setHeader("access-control-allow-headers", "Content-Type");
+      response.setHeader(
+        "access-control-allow-methods",
+        "GET, POST, DELETE, OPTIONS",
+      );
+      response.setHeader(
+        "access-control-allow-headers",
+        "Content-Type, X-Recording-Duration-Seconds",
+      );
     }
 
     if (request.method === "OPTIONS") {
@@ -85,6 +94,20 @@ export function createApp(options: AppOptions = {}): Express {
     );
   }
 
+  if (options.identityService && options.recordingService) {
+    app.use(
+      "/api/v1",
+      createRecordingRouter(
+        options.recordingService,
+        options.identityService,
+        {
+          webOrigin,
+          secureCookies: process.env["NODE_ENV"] === "production",
+        },
+      ),
+    );
+  }
+
   app.use(
     (
       error: unknown,
@@ -99,6 +122,28 @@ export function createApp(options: AppOptions = {}): Express {
           400,
           "INVALID_JSON",
           "The request body must contain valid JSON.",
+        );
+        return;
+      }
+
+      if (isRequestTooLargeError(error)) {
+        sendApiError(
+          response,
+          request.requestId,
+          413,
+          "PAYLOAD_TOO_LARGE",
+          "The request body exceeds the allowed size.",
+        );
+        return;
+      }
+
+      if (isUnsupportedEncodingError(error)) {
+        sendApiError(
+          response,
+          request.requestId,
+          415,
+          "UNSUPPORTED_CONTENT_ENCODING",
+          "Compressed request bodies are not supported.",
         );
         return;
       }
@@ -118,4 +163,22 @@ export function createApp(options: AppOptions = {}): Express {
   );
 
   return app;
+}
+
+function isRequestTooLargeError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "entity.too.large"
+  );
+}
+
+function isUnsupportedEncodingError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "encoding.unsupported"
+  );
 }

@@ -108,7 +108,7 @@ Key fields:
 - `createdAt`
 - `updatedAt`
 
-Session statuses are explicit: `DRAFT`, `RECORDING_UPLOADED`, `TRANSCRIPTION_QUEUED`, `TRANSCRIBING`, `TRANSCRIPTION_COMPLETED`, `ANALYSIS_QUEUED`, `ANALYZING`, `COMPLETED`, `TRANSCRIPTION_FAILED`, `ANALYSIS_FAILED`, and `PARTIALLY_FAILED`. New sessions start in `DRAFT`; recording and processing slices will activate the later transitions.
+Session statuses are explicit: `DRAFT`, `RECORDING_UPLOADED`, `TRANSCRIPTION_QUEUED`, `TRANSCRIBING`, `TRANSCRIPTION_COMPLETED`, `ANALYSIS_QUEUED`, `ANALYZING`, `COMPLETED`, `TRANSCRIPTION_FAILED`, `ANALYSIS_FAILED`, and `PARTIALLY_FAILED`. New sessions start in `DRAFT`; a successful recording upload changes the status to `RECORDING_UPLOADED`, and deleting its last recording returns it to `DRAFT`. Processing transitions are reserved for later slices.
 
 One session owns one or more recordings, one transcript, and one or more AI analyses.
 
@@ -128,7 +128,7 @@ Key fields:
 - `deletedAt`
 - `createdAt`
 
-Audio bytes remain outside PostgreSQL. PostgreSQL stores metadata and an implementation-specific storage key.
+Audio bytes remain outside PostgreSQL. PostgreSQL stores metadata and an implementation-specific storage key. The current development adapter stores files on the local filesystem; this is not suitable for production or multi-instance deployment.
 
 ### Transcript
 
@@ -453,9 +453,10 @@ Additional indexes should be added only after query plans show a need.
 
 ### Session and Recording
 
-- Recording metadata is created as upload begins.
-- Successful upload is marked available.
-- Recording deletion updates a retention status and schedules storage-object deletion.
+- A recording upload accepts raw audio up to 25 MiB and a client-reported duration from 1 to 600 seconds. The API validates the MIME type and basic signature but does not independently decode media or verify duration.
+- Audio is written to local development storage before metadata is committed. A failed metadata transaction attempts to remove the newly written file.
+- Successful upload creates `AVAILABLE` metadata and transitions the draft session to `RECORDING_UPLOADED`.
+- Recording deletion changes status to `DELETION_PENDING`, removes the storage object, then marks metadata `DELETED`. A storage failure leaves `DELETION_FAILED` for a retry; deleting the last remaining recording returns the session to `DRAFT`.
 - Transcript and derived learning records remain unless explicitly deleted.
 
 ### Transcript and Analysis
@@ -503,7 +504,7 @@ Account deletion must remove or irreversibly anonymize learner-owned database re
 
 ## Unresolved Database Decisions
 
-- Whether audio is stored in local object storage or a cloud provider.
+- Which production object-storage provider and deletion retry worker will replace the development-only local filesystem adapter.
 - Whether transcript text is encrypted at the application or database level.
 - Whether exact provider and model names are stored as free text or normalized tables.
 - Which fields are required for MVP scenario templates.

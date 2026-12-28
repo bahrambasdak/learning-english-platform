@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { resolve } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.js";
 import { createApp } from "./app.js";
@@ -6,12 +7,21 @@ import { IdentityService } from "./modules/identity/identity.service.js";
 import { PrismaIdentityRepository } from "./modules/identity/prisma-identity.repository.js";
 import { PrismaPracticeRepository } from "./modules/practice/prisma-practice.repository.js";
 import { PracticeService } from "./modules/practice/practice.service.js";
+import { LocalRecordingStorage } from "./modules/practice/local-recording-storage.js";
+import { PrismaRecordingRepository } from "./modules/practice/prisma-recording.repository.js";
+import { RecordingService } from "./modules/practice/recording.service.js";
 
 const port = Number(process.env["PORT"] ?? 4000);
 const connectionString = process.env["DATABASE_URL"];
 
 if (!connectionString) {
   throw new Error("DATABASE_URL must be configured before starting the API.");
+}
+
+if (process.env["NODE_ENV"] === "production") {
+  throw new Error(
+    "Local recording storage is development-only; configure a production storage provider.",
+  );
 }
 
 const prisma = new PrismaClient({
@@ -23,9 +33,17 @@ const identityService = new IdentityService(
 const practiceService = new PracticeService(
   new PrismaPracticeRepository(prisma),
 );
+const recordingStorage = new LocalRecordingStorage(
+  resolve(process.cwd(), process.env["RECORDING_STORAGE_DIR"] ?? ".local-recordings"),
+);
+const recordingService = new RecordingService(
+  new PrismaRecordingRepository(prisma),
+  recordingStorage,
+);
 const app = createApp({
   identityService,
   practiceService,
+  recordingService,
   webOrigin: process.env["WEB_ORIGIN"] ?? "http://localhost:3000",
 });
 

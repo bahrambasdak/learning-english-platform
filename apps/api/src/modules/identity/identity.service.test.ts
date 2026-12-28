@@ -111,6 +111,33 @@ describe("IdentityService", () => {
     );
   });
 
+  it("authenticates a registered user and persists a new session", async () => {
+    const repository = new InMemoryIdentityRepository();
+    const now = new Date("2026-01-01T00:00:00.000Z");
+    let tokenNumber = 0;
+    const service = new IdentityService(
+      repository,
+      () => now,
+      () => Buffer.alloc(32, ++tokenNumber).toString("base64url"),
+    );
+
+    const registered = await service.register(
+      "learner@example.com",
+      "a-secure-password",
+    );
+    const loggedIn = await service.login(
+      "LEARNER@example.com",
+      "a-secure-password",
+    );
+
+    expect(loggedIn.user).toEqual(registered.user);
+    expect(loggedIn.sessionToken).not.toBe(registered.sessionToken);
+    expect(repository.sessions.size).toBe(2);
+    expect(await service.getSessionUser(loggedIn.sessionToken)).toEqual(
+      registered.user,
+    );
+  });
+
   it("rejects duplicate registration and invalid credentials", async () => {
     const repository = new InMemoryIdentityRepository();
     const service = new IdentityService(repository);

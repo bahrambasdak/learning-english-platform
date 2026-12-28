@@ -71,9 +71,9 @@ See [docs/architecture/system-architecture.md](docs/architecture/system-architec
 
 The API defaults to `http://localhost:4000` and allows the web app origin `http://localhost:3000`. Configure `WEB_ORIGIN` in the API environment if the web app uses a different origin. Do not commit `.env` files.
 
-The migration history starts with the authentication schema and then adds practice scenarios and sessions. Migrations are not applied automatically. If your database already contains tables created with `prisma db push` or another migration history, back it up and reconcile/baseline the schema before running `db:deploy`.
+The migration history starts with the authentication schema, adds practice scenarios and sessions, and then adds recording metadata. Migrations are not applied automatically. If your database already contains tables created with `prisma db push` or another migration history, back it up and reconcile/baseline the schema before running `db:deploy`.
 
-The current implementation includes email/password registration, login, a database-backed session cookie, scenario selection, and owned practice-session history. Recording upload and transcription are not implemented yet. Email verification, password reset, and distributed authentication rate limiting are also open; do not expose account registration publicly until those controls are addressed.
+The current implementation includes email/password registration, login, a database-backed session cookie, scenario selection, owned practice-session history, and local-development audio recording upload/deletion. Audio files are stored under `apps/api/.local-recordings` by default (override with `RECORDING_STORAGE_DIR`); this filesystem adapter is development-only, and the API refuses to start in production until a production storage provider is configured. Uploads are limited to 25 MiB and 10 minutes; duration is reported by the browser and is not independently verified by the server. Email verification, password reset, and distributed authentication rate limiting are also open; do not expose account registration publicly until those controls are addressed.
 
 ## Contributing
 

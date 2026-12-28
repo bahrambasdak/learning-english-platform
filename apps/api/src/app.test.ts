@@ -9,6 +9,10 @@ import type {
   PracticeServiceContract,
   PracticeSession,
 } from "./modules/practice/practice.service.js";
+import type {
+  RecordingServiceContract,
+  RecordingSummary,
+} from "./modules/practice/recording.service.js";
 
 describe("GET /health", () => {
   it("returns a validated healthy response", async () => {
@@ -75,6 +79,27 @@ describe("identity routes", () => {
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("VALIDATION_ERROR");
     expect(identityService.register).not.toHaveBeenCalled();
+  });
+
+  it("logs in with normalized email and returns a session cookie", async () => {
+    const identityService = createIdentityService();
+    const response = await request(createApp({ identityService }))
+      .post("/api/v1/auth/login")
+      .set("Origin", "http://localhost:3000")
+      .send({
+        email: " Learner@Example.com ",
+        password: "a-secure-password",
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ user });
+    const sessionCookie = response.headers["set-cookie"]?.[0] ?? "";
+    expect(sessionCookie).toContain("HttpOnly");
+    expect(sessionCookie).toContain("SameSite=Lax");
+    expect(identityService.login).toHaveBeenCalledWith(
+      "learner@example.com",
+      "a-secure-password",
+    );
   });
 
   it("rejects a mutation from a different origin", async () => {
@@ -153,6 +178,7 @@ describe("practice routes", () => {
     id: "106e63d9-fad4-43c2-af21-e30fe49413e4",
     status: "DRAFT",
     scenario,
+    recordings: [],
     startedAt: new Date("2026-01-01T00:00:00.000Z"),
     completedAt: null,
     createdAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -221,6 +247,138 @@ describe("practice routes", () => {
       page: 1,
       pageSize: 20,
     });
+  });
+
+  describe("recording routes", () => {
+      const user = {
+        id: "61e99ddb-ea15-4f69-9842-6af98961e853",
+        email: "learner@example.com",
+      };
+      const sessionToken = Buffer.alloc(32, 5).toString("base64url");
+      const recordingId = "01d3abed-80ef-43f2-9ee4-82be58202f28";
+      const recording: RecordingSummary = {
+        id: recordingId,
+        mimeType: "audio/webm",
+        byteSize: 6,
+        durationSeconds: 30,
+        retentionStatus: "AVAILABLE",
+        createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      };
+
+      function createIdentityService(): IdentityServiceContract {
+        return {
+          register: vi.fn(async () => ({
+            user,
+            sessionToken,
+          })),
+          login: vi.fn(async () => ({
+            user,
+            sessionToken,
+          })),
+          getSessionUser: vi.fn(async () => user),
+          logout: vi.fn(async () => undefined),
+        };
+      }
+
+      function createRecordingService(): RecordingServiceContract {
+        return {
+          upload: vi.fn(async () => recording),
+          delete: vi.fn(async () => undefined),
+        };
+      }
+
+      it("requires authentication and stores audio only through the authenticated session", async () => {
+        const identityService = createIdentityService();
+        const recordingService = createRecordingService();
+        const app = createApp({ identityService, recordingService });
+        const sessionId = "106e63d9-fad4-43c2-af21-e30fe49413e4";
+        const audio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x01]);
+
+        const unauthorized = await request(app)
+          .post(`/api/v1/sessions/${sessionId}/recordings`)
+          .set("Content-Type", "audio/webm")
+          .set("X-Recording-Duration-Seconds", "30")
+          .send(audio);
+        expect(unauthorized.status).toBe(401);
+
+        const uploaded = await request(app)
+          .post(`/api/v1/sessions/${sessionId}/recordings`)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Origin", "http://localhost:3000")
+          .set("Content-Type", "audio/webm;codecs=opus")
+          .set("X-Recording-Duration-Seconds", "30")
+          .send(audio);
+
+        expect(uploaded.status).toBe(201);
+        expect(uploaded.body.recording).toMatchObject({
+          id: recordingId,
+          mimeType: "audio/webm",
+          byteSize: 6,
+          retentionStatus: "AVAILABLE",
+        });
+        expect(uploaded.body.recording.storageKey).toBeUndefined();
+        expect(recordingService.upload).toHaveBeenCalledWith({
+          userId: user.id,
+          sessionId,
+          mimeType: "audio/webm",
+          durationSeconds: 30,
+          data: audio,
+        });
+      });
+
+      it("rejects untrusted origins, unsupported media, and invalid duration metadata", async () => {
+        const identityService = createIdentityService();
+        const recordingService = createRecordingService();
+        const app = createApp({ identityService, recordingService });
+        const path = "/api/v1/sessions/106e63d9-fad4-43c2-af21-e30fe49413e4/recordings";
+        const audio = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0x01]);
+
+        const untrusted = await request(app)
+          .post(path)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Origin", "https://untrusted.example")
+          .set("Content-Type", "audio/webm")
+          .set("X-Recording-Duration-Seconds", "30")
+          .send(audio);
+        expect(untrusted.status).toBe(403);
+
+        const unsupported = await request(app)
+          .post(path)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Content-Type", "video/webm")
+          .send(audio);
+        expect(unsupported.status).toBe(415);
+
+        const invalidDuration = await request(app)
+          .post(path)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Content-Type", "audio/webm")
+          .set("X-Recording-Duration-Seconds", "601")
+          .send(audio);
+        expect(invalidDuration.status).toBe(400);
+        expect(recordingService.upload).not.toHaveBeenCalled();
+      });
+
+      it("deletes recordings only for the authenticated user and enforces same-origin requests", async () => {
+        const identityService = createIdentityService();
+        const recordingService = createRecordingService();
+        const app = createApp({ identityService, recordingService });
+
+        const forbidden = await request(app)
+          .delete(`/api/v1/recordings/${recordingId}`)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Origin", "https://untrusted.example");
+        expect(forbidden.status).toBe(403);
+        expect(recordingService.delete).not.toHaveBeenCalled();
+
+        const deleted = await request(app)
+          .delete(`/api/v1/recordings/${recordingId}`)
+          .set("Cookie", `learning_session=${sessionToken}`)
+          .set("Origin", "http://localhost:3000");
+
+        expect(deleted.status).toBe(204);
+        expect(recordingService.delete).toHaveBeenCalledWith(user.id, recordingId);
+      });
   });
 
   it("requires authentication and validates scenario query parameters", async () => {

@@ -52,10 +52,26 @@ model LearningSession {
   updatedAt   DateTime              @updatedAt
   user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   scenario    PracticeScenario      @relation(fields: [scenarioId], references: [id], onDelete: Restrict)
+  recordings  Recording[]
 
   @@index([userId, createdAt])
   @@index([userId, status])
   @@index([scenarioId])
+}
+
+model Recording {
+  id              String                   @id @default(uuid())
+  sessionId       String
+  storageKey      String                   @unique
+  mimeType        String
+  byteSize        Int
+  durationSeconds Int?
+  retentionStatus RecordingRetentionStatus @default(AVAILABLE)
+  deletedAt       DateTime?
+  createdAt       DateTime                 @default(now())
+  session         LearningSession          @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([sessionId, retentionStatus])
 }
 
 model UserSession {
@@ -100,4 +116,11 @@ enum LearningSessionStatus {
   TRANSCRIPTION_FAILED
   ANALYSIS_FAILED
   PARTIALLY_FAILED
+}
+
+enum RecordingRetentionStatus {
+  AVAILABLE
+  DELETION_PENDING
+  DELETION_FAILED
+  DELETED
 }

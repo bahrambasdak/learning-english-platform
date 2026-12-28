@@ -176,25 +176,28 @@ Requires authentication. Supports `page` (default `1`), `pageSize` (default `20`
 
 Requires authentication. A session not owned by the caller is returned as `404`, the same as a missing session.
 
-At the practice-foundation stage, the response contains the session status, safe scenario fields, and session timestamps. Recording, transcript, and analysis state will be added with their respective feature slices.
+The response contains the session status, safe scenario fields, session timestamps, and safe recording metadata (`id`, MIME type, byte size, duration, retention status, and creation time). It never includes a storage key or audio bytes.
 
 ### Session Status
 
-Clients cannot set status directly. New sessions start as `DRAFT`; internal business logic validates transitions through recording, transcription, and analysis states. The recording and processing endpoints that trigger those transitions are implemented in later slices.
+Clients cannot set status directly. New sessions start as `DRAFT`; a successful recording upload transitions the session to `RECORDING_UPLOADED`. Deleting the last recording returns it to `DRAFT`. Processing transitions will be introduced with transcription and analysis.
 
 ### Upload Recording
 
 `POST /api/v1/sessions/:sessionId/recordings`
 
-The API first creates recording metadata or accepts a multipart upload, depending on deployment infrastructure.
+Requires authentication, an owned, non-deleted `DRAFT` session, and a raw audio request body (not multipart or JSON).
 
-Validated fields:
+Headers:
 
-- MIME type.
-- Maximum byte size.
-- Optional duration.
+- `Content-Type`: exactly one of `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/wav`, or `audio/mpeg`.
+- `X-Recording-Duration-Seconds`: integer from `1` to `600`, reported by the client.
 
-The response contains recording status and storage or upload information. Storage credentials must not be exposed in general session responses.
+The body is limited to 25 MiB. The server checks the declared MIME type and basic file signature; this is not full media decoding. Duration is client-reported and is not independently verified by the server.
+
+Success returns `201` with `{ "recording": { "id", "mimeType", "byteSize", "durationSeconds", "retentionStatus", "createdAt" } }`. Storage keys and credentials are never returned. A non-owned or missing session returns `404`; a session that is not `DRAFT` returns `409`; unsupported media returns `415`; invalid media or duration returns `400`; oversized requests return `413`.
+
+The current local-development adapter stores files in `RECORDING_STORAGE_DIR` (default `.local-recordings` under the API working directory). The API refuses to start in production while this adapter is configured. Production deployment requires a separate durable storage adapter.
 
 ### Start Transcription
 
@@ -319,7 +322,7 @@ No response is an official CEFR assessment.
 
 `DELETE /api/v1/recordings/:recordingId`
 
-Deletes or schedules deletion of the storage object and marks metadata deleted. Derived text records are not deleted unless separately requested.
+Requires authentication and ownership. Returns `204` after deleting the storage object and marking its metadata `DELETED`. Storage failures return `503` and leave metadata in `DELETION_FAILED` for retry. Deleting audio does not delete derived text or learning records.
 
 ### Delete Account
 
