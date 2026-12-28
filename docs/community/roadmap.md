@@ -2,7 +2,12 @@
 
 ## Current Phase
 
-Planning and architecture are in progress. Implementation begins only after product, MVP, database, architecture, AI, and testing stages are approved.
+Implementation has started. The project and authentication foundation plus the practice scenario/session foundation are implemented locally. The database migrations still need to be applied to a correctly reconciled database.
+
+### Next
+
+- Recording upload and storage authorization.
+- Then proceed through transcription as defined in the implementation slices.
 
 ## MVP
 

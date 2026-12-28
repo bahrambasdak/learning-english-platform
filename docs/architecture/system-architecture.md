@@ -216,16 +216,18 @@ Do not duplicate analysis after retry if the same provider operation and input a
 
 ## Authentication and Authorization
 
-Authentication options should remain replaceable, but the MVP should choose one implementation before code starts.
+The initial identity module uses email/password credentials, `scrypt` password hashes, and revocable database-backed sessions delivered through HTTP-only cookies. The implementation is replaceable behind the identity boundary; see [ADR 0001](./decisions/0001-database-backed-cookie-sessions.md).
 
 Baseline requirements:
 
-- Secure session or short-lived access-token strategy.
-- HTTP-only secure cookies where the browser flow permits.
+- Server-side lookup and revocation of sessions.
+- HTTP-only, `SameSite=Lax` cookies with `Secure` enabled in production.
 - Server-side authorization from authenticated user identity.
 - No user-owned resource read or mutation by ID without ownership checks.
-- CSRF protection for cookie-authenticated mutations.
+- Origin checks for cookie-authenticated mutations.
 - Account deletion and password reset state.
+
+Email verification, password reset, and distributed authentication rate limiting remain prerequisites for public registration.
 
 ## Data Flow
 

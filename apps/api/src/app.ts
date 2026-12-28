@@ -1,23 +1,121 @@
+import { randomUUID } from "node:crypto";
 import express, { type Express } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
+import { createIdentityRouter } from "./modules/identity/identity.routes.js";
+import type { IdentityServiceContract } from "./modules/identity/identity.service.js";
+import { createPracticeRouter } from "./modules/practice/practice.routes.js";
+import type { PracticeServiceContract } from "./modules/practice/practice.service.js";
+import { sendApiError } from "./shared/api-error.js";
 
 export const healthResponseSchema = z.object({
   status: z.literal("ok"),
 });
 
-export function createApp(): Express {
+function isInvalidJsonError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "type" in error &&
+    error.type === "entity.parse.failed"
+  );
+}
+
+interface AppOptions {
+  identityService?: IdentityServiceContract;
+  practiceService?: PracticeServiceContract;
+  webOrigin?: string;
+}
+
+export function createApp(options: AppOptions = {}): Express {
   const app = express();
-    console.log('aaaaaaaaaaaaaaa:');
+  const webOrigin = options.webOrigin ?? "http://localhost:3000";
 
   app.disable("x-powered-by");
+  app.use((request, response, next) => {
+    request.requestId = randomUUID();
+    response.setHeader("x-request-id", request.requestId);
+
+    const origin = request.get("origin");
+    response.vary("Origin");
+
+    if (origin === webOrigin) {
+      response.setHeader("access-control-allow-origin", webOrigin);
+      response.setHeader("access-control-allow-credentials", "true");
+      response.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+      response.setHeader("access-control-allow-headers", "Content-Type");
+    }
+
+    if (request.method === "OPTIONS") {
+      response.sendStatus(origin === webOrigin ? 204 : 403);
+      return;
+    }
+
+    next();
+  });
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", (_request, response) => {
     const payload = healthResponseSchema.parse({ status: "ok" });
-    console.log('payload:', payload);
-    
+
     response.status(200).json(payload);
   });
+
+  if (options.identityService) {
+    app.use(
+      "/api/v1/auth",
+      createIdentityRouter(options.identityService, {
+        webOrigin,
+        secureCookies: process.env["NODE_ENV"] === "production",
+      }),
+    );
+  }
+
+  if (options.identityService && options.practiceService) {
+    app.use(
+      "/api/v1",
+      createPracticeRouter(
+        options.practiceService,
+        options.identityService,
+        {
+          webOrigin,
+          secureCookies: process.env["NODE_ENV"] === "production",
+        },
+      ),
+    );
+  }
+
+  app.use(
+    (
+      error: unknown,
+      request: Request,
+      response: Response,
+      _next: NextFunction,
+    ) => {
+      if (isInvalidJsonError(error)) {
+        sendApiError(
+          response,
+          request.requestId,
+          400,
+          "INVALID_JSON",
+          "The request body must contain valid JSON.",
+        );
+        return;
+      }
+
+      console.error("Unhandled API request error", {
+        requestId: request.requestId,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      sendApiError(
+        response,
+        request.requestId,
+        500,
+        "INTERNAL_ERROR",
+        "An unexpected error occurred.",
+      );
+    },
+  );
 
   return app;
 }

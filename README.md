@@ -6,7 +6,7 @@ An open-source, AI-powered English learning platform designed for developers and
 
 ## Current Status
 
-The repository is in the planning and architecture phase. Product, MVP, database, architecture, AI, testing, and open-source strategy documents are maintained under `docs/`.
+The repository has completed its planning and architecture phase and implementation has started. The project currently includes an authentication foundation; the complete learning cycle remains to be built.
 
 ## Product Direction
 
@@ -43,6 +43,7 @@ See [docs/architecture/system-architecture.md](docs/architecture/system-architec
 - [MVP scope](docs/product/mvp-scope.md)
 - [Database design](docs/architecture/database-design.md)
 - [System architecture](docs/architecture/system-architecture.md)
+- [Architecture decisions](docs/architecture/decisions/)
 - [API design](docs/architecture/api-design.md)
 - [Security](docs/architecture/security.md)
 - [AI architecture](docs/architecture/ai-architecture.md)
@@ -53,7 +54,26 @@ See [docs/architecture/system-architecture.md](docs/architecture/system-architec
 
 ## Setup
 
-Implementation setup will be added after the initial project scaffold is approved and implemented.
+### Local development
+
+1. Install dependencies with `pnpm install`.
+2. Copy `apps/api/.env.example` to `apps/api/.env` and set `DATABASE_URL` for a local PostgreSQL database.
+3. Copy `apps/web/.env.example` to `apps/web/.env.local` if the API is not running at `http://localhost:4000`.
+4. Generate the Prisma client, apply pending migrations, and seed the scenario catalog:
+
+   ```sh
+   pnpm --filter api db:generate
+   pnpm --filter api db:deploy
+   pnpm --filter api db:seed
+   ```
+
+5. Start the frontend and API with `pnpm dev`.
+
+The API defaults to `http://localhost:4000` and allows the web app origin `http://localhost:3000`. Configure `WEB_ORIGIN` in the API environment if the web app uses a different origin. Do not commit `.env` files.
+
+The migration history starts with the authentication schema and then adds practice scenarios and sessions. Migrations are not applied automatically. If your database already contains tables created with `prisma db push` or another migration history, back it up and reconcile/baseline the schema before running `db:deploy`.
+
+The current implementation includes email/password registration, login, a database-backed session cookie, scenario selection, and owned practice-session history. Recording upload and transcription are not implemented yet. Email verification, password reset, and distributed authentication rate limiting are also open; do not expose account registration publicly until those controls are addressed.
 
 ## Contributing
 

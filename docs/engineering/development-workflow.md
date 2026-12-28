@@ -31,6 +31,7 @@ Do not mark a feature complete solely because the UI works.
 - Define environment configuration.
 - Establish authenticated user identity.
 - Establish shared error and validation helpers.
+- Current status: email/password auth, revocable cookie sessions, API validation, and minimal login/register UI are implemented. Email verification, password reset, and distributed auth rate limiting remain open.
 
 ### Slice 2: Practice Session Foundation
 
@@ -38,6 +39,7 @@ Do not mark a feature complete solely because the UI works.
 - Implement session creation and history.
 - Implement session ownership checks.
 - Add session status transitions.
+- Current status: active seeded scenarios, authenticated session creation, owner-scoped history/detail, and validated internal status transitions are implemented. Recording upload and transcription remain later slices.
 
 ### Slice 3: Recording Upload
 

@@ -17,14 +17,23 @@ Define MVP security and privacy controls appropriate for audio, transcripts, wri
 
 ## Authentication
 
-The selected authentication implementation must provide:
+The current foundation uses email/password credentials and database-backed opaque sessions:
+
+- Passwords are hashed with Node.js `scrypt`; plaintext passwords are never persisted.
+- Session tokens are generated from cryptographically secure random bytes, stored only as SHA-256 hashes, and revocable.
+- The browser receives a seven-day `HttpOnly`, `SameSite=Lax` cookie with `Secure` enabled in production.
+- Cookie-authenticated auth mutations enforce the configured web origin when an `Origin` header is supplied.
+- Authenticated user status is checked when resolving a session.
+
+Before public registration is enabled, implement and test:
 
 - Secure password or passwordless authentication.
-- Secure session storage or short-lived access tokens.
-- Email verification or equivalent identity proof when required.
+- Email verification or equivalent identity proof.
 - Password reset with rate limiting.
-- Session revocation.
-- Account status checks.
+- Distributed rate limiting for registration and login.
+- Cleanup of expired sessions.
+
+Do not treat the current foundation as production-ready account lifecycle management.
 
 Do not implement custom cryptography for passwords. Use the platform or established libraries.
 

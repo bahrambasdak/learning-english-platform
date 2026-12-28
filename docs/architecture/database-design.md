@@ -24,13 +24,28 @@ Key fields:
 
 - `id`
 - `email`
-- `passwordHash` or external identity reference
+- `passwordHash`
 - `status`
 - `createdAt`
 - `updatedAt`
 - `deletedAt`
 
-Email uniqueness and account status should be enforced by database constraints or the authentication provider adapter.
+Email is normalized to lowercase by the identity service and uniquely constrained.
+
+### UserSession
+
+Stores revocable login sessions. The raw cookie token is never stored.
+
+Key fields:
+
+- `id`
+- `userId`
+- `tokenHash`
+- `expiresAt`
+- `revokedAt`
+- `createdAt`
+
+The token hash is unique. Sessions are indexed by user and expiry, and deleting a user cascades to their sessions.
 
 ### UserProfile
 
@@ -75,7 +90,7 @@ Key fields:
 - `status`
 - `createdAt`
 
-The MVP can keep scenarios in the database or static configuration. Database storage is preferred if content is user-facing and will evolve independently.
+Scenarios are stored in the database because they are learner-facing content that will evolve independently. The initial catalog is inserted idempotently by the API seed command.
 
 ### LearningSession
 
@@ -93,7 +108,7 @@ Key fields:
 - `createdAt`
 - `updatedAt`
 
-Useful statuses include `draft`, `recorded`, `transcribing`, `analyzing`, `completed`, `partially_failed`, and `failed`.
+Session statuses are explicit: `DRAFT`, `RECORDING_UPLOADED`, `TRANSCRIPTION_QUEUED`, `TRANSCRIBING`, `TRANSCRIPTION_COMPLETED`, `ANALYSIS_QUEUED`, `ANALYZING`, `COMPLETED`, `TRANSCRIPTION_FAILED`, `ANALYSIS_FAILED`, and `PARTIALLY_FAILED`. New sessions start in `DRAFT`; recording and processing slices will activate the later transitions.
 
 One session owns one or more recordings, one transcript, and one or more AI analyses.
 
@@ -358,6 +373,7 @@ The summary can be recomputed rather than updating transactionally with every le
 
 ```mermaid
 erDiagram
+    User ||--o{ UserSession : authenticates
     User ||--o| UserProfile : has
     User ||--o{ LearningGoal : defines
     User ||--o{ LearningSession : owns
@@ -487,7 +503,6 @@ Account deletion must remove or irreversibly anonymize learner-owned database re
 
 ## Unresolved Database Decisions
 
-- Which authentication provider and whether its user ID is also the Prisma user primary key.
 - Whether audio is stored in local object storage or a cloud provider.
 - Whether transcript text is encrypted at the application or database level.
 - Whether exact provider and model names are stored as free text or normalized tables.
