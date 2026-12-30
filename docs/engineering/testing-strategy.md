@@ -38,7 +38,16 @@ Priority areas:
 - Dashboard summary queries.
 - Recording and account deletion behavior.
 
-Use an isolated test database.
+Use an isolated PostgreSQL test database. The API integration suite uses `TEST_DATABASE_URL` and refuses to run against a non-local database unless its database name includes `test`. It creates uniquely named fixture rows and removes only those rows after each test; it never truncates tables.
+
+Run it after applying the project's migrations to that test database:
+
+```sh
+pnpm --filter api db:deploy
+pnpm --filter api test:integration
+```
+
+Set both `DATABASE_URL` (for Prisma migrations) and `TEST_DATABASE_URL` (for the integration test client) to the isolated test database. Never point either variable at a production or shared development database.
 
 ### Provider Contract Tests
 

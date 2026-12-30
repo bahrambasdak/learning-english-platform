@@ -50,6 +50,7 @@ See [docs/architecture/system-architecture.md](docs/architecture/system-architec
 - [Development workflow](docs/engineering/development-workflow.md)
 - [Coding standards](docs/engineering/coding-standards.md)
 - [Testing strategy](docs/engineering/testing-strategy.md)
+- [Project review](docs/engineering/project-review.md)
 - [Roadmap](docs/community/roadmap.md)
 
 ## Setup
