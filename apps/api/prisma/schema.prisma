@@ -23,6 +23,8 @@ model User {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
+  emailVerifiedAt  DateTime?
+  actionTokens     IdentityActionToken[]
 
   @@index([status, createdAt])
 }
@@ -106,10 +108,29 @@ model AuthRateLimitBucket {
   @@index([resetAt])
 }
 
+model IdentityActionToken {
+  id        String                     @id @default(uuid())
+  userId    String
+  purpose   IdentityActionTokenPurpose
+  tokenHash String                     @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime                   @default(now())
+  user      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@index([expiresAt])
+}
+
 enum UserStatus {
   ACTIVE
   SUSPENDED
   DELETED
+}
+
+enum IdentityActionTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
 }
 
 enum PracticeScenarioStatus {

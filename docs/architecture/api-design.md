@@ -32,7 +32,31 @@ Request:
 }
 ```
 
-Email is trimmed and normalized to lowercase. Passwords must contain 12-128 characters. Unknown fields are rejected. Success returns `201` with the public user fields and sets a session cookie. Duplicate email returns `409`.
+Email is trimmed and normalized to lowercase. Passwords must contain 12-128 characters. Unknown fields are rejected. The endpoint returns `202` with a generic message whether or not the account can be registered, and sends a verification link for a newly registered account. Registration does not create a session. Configure SMTP before enabling public registration.
+
+### Verify Email
+
+`POST /api/v1/auth/verify-email`
+
+Request: `{ "token": "single-use-token" }`. Success returns `200`; invalid, expired, or previously used tokens return `400`. Verification links expire after 24 hours.
+
+### Resend Verification
+
+`POST /api/v1/auth/resend-verification`
+
+Request: `{ "email": "learner@example.com" }`. Returns generic `202` whether the account exists or is eligible; eligible unverified accounts receive a new link. Requests are subject to a per-account cooldown and shared IP rate limit.
+
+### Request Password Reset
+
+`POST /api/v1/auth/password-reset/request`
+
+Request: `{ "email": "learner@example.com" }`. Returns generic `202`; eligible verified accounts receive a one-hour reset link.
+
+### Complete Password Reset
+
+`POST /api/v1/auth/password-reset/complete`
+
+Request: `{ "token": "single-use-token", "password": "at-least-12-characters" }`. Success returns `204`, consumes the token, and revokes all sessions for the account. Invalid, expired, or previously used tokens return `400`.
 
 ### Login
 
@@ -58,7 +82,7 @@ Revokes the current session and clears the session cookie. The operation is safe
 - Session lifetime is seven days. The cookie is `HttpOnly`, `SameSite=Lax`, path `/`, and `Secure` in production.
 - Cookie-authenticated auth mutations reject a supplied `Origin` that does not match configured `WEB_ORIGIN`; CORS credentials are allowed only for that origin.
 - No auth endpoint accepts a caller-supplied `userId`.
-- Email verification and password reset remain required before public launch. Registration and login have shared PostgreSQL-backed rate limits; a production `RATE_LIMIT_HMAC_SECRET` is required.
+- Auth endpoints use shared PostgreSQL-backed rate limits; a production `RATE_LIMIT_HMAC_SECRET` is required. Public registration additionally requires configured SMTP.
 
 All protected routes must authenticate the session and derive ownership from the authenticated identity. Never trust a user ID supplied by the browser.
 

@@ -32,14 +32,18 @@ describe("identity routes", () => {
 
   function createIdentityService(): IdentityServiceContract {
     return {
-      register: vi.fn(async () => ({ user, sessionToken })),
+      register: vi.fn(async () => undefined),
       login: vi.fn(async () => ({ user, sessionToken })),
+      verifyEmail: vi.fn(async () => undefined),
+      requestEmailVerification: vi.fn(async () => undefined),
+      requestPasswordReset: vi.fn(async () => undefined),
+      resetPassword: vi.fn(async () => undefined),
       getSessionUser: vi.fn(async () => user),
       logout: vi.fn(async () => undefined),
     };
   }
 
-  it("validates registration and returns a secure session cookie", async () => {
+  it("validates registration and returns a non-enumerating verification response", async () => {
     const identityService = createIdentityService();
     const response = await request(
       createApp({ identityService }),
@@ -51,13 +55,11 @@ describe("identity routes", () => {
         password: "a-secure-password",
       });
 
-    expect(response.status).toBe(201);
-    expect(response.body).toEqual({ user });
+    expect(response.status).toBe(202);
+    expect(response.body.message).toContain("If the account is eligible");
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(response.headers["x-request-id"]).toBeDefined();
-    const sessionCookie = response.headers["set-cookie"]?.[0] ?? "";
-    expect(sessionCookie).toContain("HttpOnly");
-    expect(sessionCookie).toContain("SameSite=Lax");
+    expect(response.headers["set-cookie"]).toBeUndefined();
     expect(identityService.register).toHaveBeenCalledWith(
       "learner@example.com",
       "a-secure-password",
@@ -128,6 +130,60 @@ describe("identity routes", () => {
     expect(response.body.error.code).toBe("INVALID_CREDENTIALS");
     expect(response.body.error.message).toBe(
       "The email or password is incorrect.",
+    );
+  });
+
+  it("verifies email action tokens without returning the raw token", async () => {
+    const identityService = createIdentityService();
+    const response = await request(createApp({ identityService }))
+      .post("/api/v1/auth/verify-email")
+      .send({ token: "a".repeat(32) });
+
+    expect(response.status).toBe(200);
+    expect(identityService.verifyEmail).toHaveBeenCalledWith("a".repeat(32));
+    expect(response.body).not.toHaveProperty("token");
+  });
+
+  it("returns the same accepted response for eligible and unknown reset emails", async () => {
+    const identityService = createIdentityService();
+    const app = createApp({ identityService });
+
+    const response = await request(app)
+      .post("/api/v1/auth/password-reset/request")
+      .send({ email: user.email });
+    const anotherResponse = await request(app)
+      .post("/api/v1/auth/password-reset/request")
+      .send({ email: "missing@example.com" });
+
+    expect(response.status).toBe(202);
+    expect(anotherResponse.status).toBe(202);
+    expect(response.body).toEqual(anotherResponse.body);
+    expect(identityService.requestPasswordReset).toHaveBeenCalledWith(user.email);
+  });
+
+  it("returns a generic accepted response when requesting verification again", async () => {
+    const identityService = createIdentityService();
+    const response = await request(createApp({ identityService }))
+      .post("/api/v1/auth/resend-verification")
+      .send({ email: user.email });
+
+    expect(response.status).toBe(202);
+    expect(response.body.message).toContain("If the account is eligible");
+    expect(identityService.requestEmailVerification).toHaveBeenCalledWith(
+      user.email,
+    );
+  });
+
+  it("validates and applies password reset tokens", async () => {
+    const identityService = createIdentityService();
+    const response = await request(createApp({ identityService }))
+      .post("/api/v1/auth/password-reset/complete")
+      .send({ token: "b".repeat(32), password: "a-new-secure-password" });
+
+    expect(response.status).toBe(204);
+    expect(identityService.resetPassword).toHaveBeenCalledWith(
+      "b".repeat(32),
+      "a-new-secure-password",
     );
   });
 
@@ -223,8 +279,12 @@ describe("practice routes", () => {
 
   function createIdentityService(): IdentityServiceContract {
     return {
-      register: vi.fn(async () => ({ user, sessionToken })),
+      register: vi.fn(async () => undefined),
       login: vi.fn(async () => ({ user, sessionToken })),
+      verifyEmail: vi.fn(async () => undefined),
+      requestEmailVerification: vi.fn(async () => undefined),
+      requestPasswordReset: vi.fn(async () => undefined),
+      resetPassword: vi.fn(async () => undefined),
       getSessionUser: vi.fn(async () => user),
       logout: vi.fn(async () => undefined),
     };
@@ -304,14 +364,15 @@ describe("practice routes", () => {
 
       function createIdentityService(): IdentityServiceContract {
         return {
-          register: vi.fn(async () => ({
-            user,
-            sessionToken,
-          })),
+          register: vi.fn(async () => undefined),
           login: vi.fn(async () => ({
             user,
             sessionToken,
           })),
+          verifyEmail: vi.fn(async () => undefined),
+          requestEmailVerification: vi.fn(async () => undefined),
+          requestPasswordReset: vi.fn(async () => undefined),
+          resetPassword: vi.fn(async () => undefined),
           getSessionUser: vi.fn(async () => user),
           logout: vi.fn(async () => undefined),
         };

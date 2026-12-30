@@ -18,5 +18,5 @@ Browser auth mutations are limited to the configured web origin. The API derives
 - Sessions can be revoked server-side and expire after seven days.
 - Password and session secrets are not stored or returned in plaintext.
 - The project owns credential and account lifecycle behavior.
-- Email verification, password reset, distributed login throttling, and expired-session cleanup remain necessary before public launch.
+- Email verification and password reset use expiring, hashed, single-use database tokens. Auth throttling and expired-session cleanup are implemented; account deletion remains necessary before full lifecycle readiness.
 - A managed authentication provider can be adopted later behind the identity boundary if product or operational needs justify it.

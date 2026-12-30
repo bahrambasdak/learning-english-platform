@@ -3,7 +3,11 @@ import type { PrismaClient } from "../../generated/prisma/client.js";
 
 export interface IdentityRateLimiter {
   consume(
-    scope: "login" | "registration",
+    scope:
+      | "login"
+      | "registration"
+      | "email-verification"
+      | "password-reset",
     identifier: string,
     limit: number,
     windowMs: number,
@@ -17,7 +21,11 @@ export class InMemoryIdentityRateLimiter implements IdentityRateLimiter {
   >();
 
   async consume(
-    scope: "login" | "registration",
+    scope:
+      | "login"
+      | "registration"
+      | "email-verification"
+      | "password-reset",
     identifier: string,
     limit: number,
     windowMs: number,
@@ -48,7 +56,11 @@ export class PrismaIdentityRateLimiter implements IdentityRateLimiter {
   }
 
   async consume(
-    scope: "login" | "registration",
+    scope:
+      | "login"
+      | "registration"
+      | "email-verification"
+      | "password-reset",
     identifier: string,
     limit: number,
     windowMs: number,

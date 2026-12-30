@@ -22,13 +22,13 @@ The current foundation is suitable for continued development and controlled loca
 
 ## Findings and Status
 
-### High priority: Public account lifecycle protections are incomplete
+### High priority: Account lifecycle protections are incomplete
 
-The API now has atomic PostgreSQL-backed registration/login attempt limits shared across instances. Production requires a dedicated HMAC secret, and registration is disabled unless explicitly enabled. There is no email verification, password reset, or recovery flow.
+The API has atomic PostgreSQL-backed auth limits and now supports email verification and password reset with hashed, single-use tokens. SMTP is required before production registration can be enabled. Account erasure is not implemented.
 
-**Impact:** Enabling public registration or running multiple API instances without additional protections creates account abuse and recovery risks.
+**Impact:** Learners cannot complete account deletion and its associated data-retention requirements are undefined.
 
-**Next steps:** Implement verified email ownership and reset flows; add abuse monitoring and tests. Keep public registration disabled until these are deployed.
+**Next steps:** Implement account deletion and define retention/backup behavior. Keep public registration disabled until SMTP and the remaining production prerequisites are deployed.
 
 ### High priority: Production recording storage is not implemented
 
@@ -81,7 +81,7 @@ Upload validates the declared MIME type, a basic file signature, file size, and 
 ## Implemented Improvements
 
 - Added GitHub Actions validation for dependencies, typecheck, lint, unit tests, Prisma schema validation, build, dependency audit, and Playwright.
-- Added production registration gating, basic in-process auth attempt limits, and expired-session cleanup.
+- Added production registration gating, PostgreSQL-backed auth attempt limits, expired-session cleanup, email verification, and password recovery.
 - Added learner profile schema, service, repository, routes, and migration.
 - Added Playwright login and registration workflows.
 - Added README documentation for the current implementation and registration gate.
@@ -90,15 +90,16 @@ Upload validates the declared MIME type, a basic file signature, file size, and 
 
 The following checks passed during the review/fix work:
 
-- API tests: 32 passed.
-- Login and registration Playwright workflows: 2 passed using the installed system Chrome executable.
+- API unit and route tests: 35 passed.
+- PostgreSQL repository integration tests: 5 passed against a temporary database after applying all migrations.
+- Login, registration, email verification, and password recovery Playwright workflows: 5 passed using the installed system Chrome executable.
 - Workspace typecheck.
 - Web lint.
 - Frontend and API production builds.
 - Prisma schema validation.
 
-The local Playwright browser download was blocked by an HTTP 403 from the browser CDN; the tests were run against system Chrome instead. CI installs its managed Chromium browser.
+The bundled Playwright browser was not installed locally, so tests ran against system Chrome. CI installs its managed Chromium browser.
 
 ## Readiness Recommendation
 
-Continue feature work with public registration disabled. Before production launch, require durable recording storage, email verification and password recovery, end-to-end database-backed API coverage, and explicit data deletion/retention workflows. Before claiming the learning MVP is complete, implement transcript analysis, learning records, reviews, progress, and deterministic end-to-end coverage for the user journey.
+Continue feature work with public registration disabled until production SMTP is configured. Before production launch, require durable recording storage, end-to-end database-backed API coverage, and explicit account/data deletion and retention workflows. Before claiming the learning MVP is complete, implement transcript analysis, learning records, reviews, progress, and deterministic end-to-end coverage for the user journey.

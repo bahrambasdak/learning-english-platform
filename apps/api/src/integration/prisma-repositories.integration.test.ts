@@ -108,32 +108,66 @@ describe("Prisma repository integration", () => {
     await prisma.$disconnect();
   });
 
-  it("creates users and sessions atomically, and enforces unique emails", async () => {
+  it("persists verification tokens, activates users, and enforces unique emails", async () => {
     const email = `identity-${randomUUID()}@example.test`;
-    const tokenHash = randomUUID();
-    const created = await identityRepository.createUserWithSession({
+    const verificationTokenHash = randomUUID();
+    const created = await identityRepository.createUnverifiedUser({
       email,
       passwordHash: "test-only-password-hash",
-      tokenHash,
-      expiresAt: new Date(Date.now() + 60_000),
+      verificationTokenHash,
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
     trackedUserIds.push(created.id);
 
-    expect(await identityRepository.findActiveSession(tokenHash, new Date()))
-      .toEqual({ id: created.id, email });
+    expect(created.emailVerifiedAt).toBeNull();
+    expect(
+      await identityRepository.findActiveSession(
+        verificationTokenHash,
+        new Date(),
+      ),
+    ).toBeNull();
 
     await expect(
-      identityRepository.createUserWithSession({
+      identityRepository.createUnverifiedUser({
         email,
         passwordHash: "another-test-hash",
-        tokenHash: randomUUID(),
+        verificationTokenHash: randomUUID(),
         expiresAt: new Date(Date.now() + 60_000),
       }),
     ).rejects.toBeInstanceOf(EmailAlreadyRegisteredError);
 
-    await identityRepository.revokeSession(tokenHash, new Date());
-    expect(await identityRepository.findActiveSession(tokenHash, new Date()))
-      .toBeNull();
+    expect(
+      await identityRepository.verifyEmail(
+        verificationTokenHash,
+        new Date(),
+      ),
+    ).toBe(true);
+    expect(
+      await identityRepository.verifyEmail(
+        verificationTokenHash,
+        new Date(),
+      ),
+    ).toBe(false);
+
+    const sessionTokenHash = randomUUID();
+    await identityRepository.createSession({
+      userId: created.id,
+      tokenHash: sessionTokenHash,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect(
+      await identityRepository.findActiveSession(
+        sessionTokenHash,
+        new Date(),
+      ),
+    ).toEqual({ id: created.id, email });
+    await identityRepository.revokeSession(sessionTokenHash, new Date());
+    expect(
+      await identityRepository.findActiveSession(
+        sessionTokenHash,
+        new Date(),
+      ),
+    ).toBeNull();
     expect(await prisma.user.count({ where: { email } })).toBe(1);
   });
 

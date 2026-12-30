@@ -15,12 +15,14 @@ export function AuthForm({ mode }: AuthFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isRegister = mode === "register";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     setIsSubmitting(true);
 
     try {
@@ -33,6 +35,13 @@ export function AuthForm({ mode }: AuthFormProps) {
 
       if (!response.ok) {
         setError(await getErrorMessage(response));
+        return;
+      }
+
+      if (isRegister) {
+        setNotice(
+          "If your email can be registered, we’ll send a verification link. You can request another from the verification page.",
+        );
         return;
       }
 
@@ -128,6 +137,22 @@ export function AuthForm({ mode }: AuthFormProps) {
           </button>
         </form>
 
+        {notice ? (
+          <p
+            aria-live="polite"
+            className="mt-5 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800"
+            role="status"
+          >
+            {notice}{" "}
+            <Link
+              className="font-semibold underline"
+              href="/verify-email"
+            >
+              Resend verification email
+            </Link>
+          </p>
+        ) : null}
+
         <p className="mt-6 text-center text-sm text-slate-600">
           {isRegister ? "Already have an account?" : "New to the platform?"}{" "}
           <Link
@@ -137,6 +162,16 @@ export function AuthForm({ mode }: AuthFormProps) {
             {isRegister ? "Sign in" : "Create an account"}
           </Link>
         </p>
+        {!isRegister ? (
+          <p className="mt-4 text-center text-sm">
+            <Link
+              className="font-semibold text-indigo-700 hover:text-indigo-800"
+              href="/forgot-password"
+            >
+              Forgot your password?
+            </Link>
+          </p>
+        ) : null}
       </section>
     </main>
   );

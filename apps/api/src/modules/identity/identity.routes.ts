@@ -7,14 +7,20 @@ import {
 import { sendApiError } from "../../shared/api-error.js";
 import { sendValidationError } from "../../shared/validation-error.js";
 import {
+  actionTokenRequestSchema,
+  identityEmailRequestSchema,
   loginRequestSchema,
   registerRequestSchema,
+  resetPasswordRequestSchema,
 } from "./identity.schemas.js";
 import {
-  EmailAlreadyRegisteredError,
-  InvalidCredentialsError,
+  InvalidActionTokenError,
   type IdentityServiceContract,
 } from "./identity.service.js";
+import { InvalidCredentialsError } from "./identity.service.js";
+import {
+  IdentityEmailDeliveryError,
+} from "./identity-email-sender.js";
 import {
   createAuthenticationMiddleware,
   sessionCookieOptions,
@@ -40,7 +46,11 @@ export function createIdentityRouter(
   const router = Router();
   const registrationEnabled = options.registrationEnabled ?? true;
   const createRateLimiter = (
-    scope: "login" | "registration",
+    scope:
+      | "login"
+      | "registration"
+      | "email-verification"
+      | "password-reset",
     limit: number,
   ): RequestHandler => async (request, response, next) => {
     const identifier = request.ip || request.socket.remoteAddress || "unknown";
@@ -64,6 +74,10 @@ export function createIdentityRouter(
   };
   const registrationLimiter = createRateLimiter("registration", 5);
   const loginLimiter = createRateLimiter("login", 10);
+  const verificationLimiter = createRateLimiter("email-verification", 3);
+  const passwordResetLimiter = createRateLimiter("password-reset", 5);
+  const genericActionMessage =
+    "If the account is eligible, we will send an email with next steps.";
   router.use((_request, response, next) => {
     response.setHeader("Cache-Control", "no-store");
     next();
@@ -109,20 +123,117 @@ export function createIdentityRouter(
       }
 
       try {
-        const result = await identityService.register(
+        await identityService.register(
           parsed.data.email,
           parsed.data.password,
         );
-        setSessionCookie(response, result.sessionToken, options.secureCookies);
-        response.status(201).json({ user: result.user });
       } catch (error) {
-        if (error instanceof EmailAlreadyRegisteredError) {
+        if (!(error instanceof IdentityEmailDeliveryError)) {
+          throw error;
+        }
+        logEmailDeliveryError(request, error);
+      }
+      response.status(202).json({ message: genericActionMessage });
+    },
+  );
+
+  router.post(
+    "/verify-email",
+    ensureSameOrigin,
+    verificationLimiter,
+    async (request, response) => {
+      const parsed = actionTokenRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
+        return;
+      }
+      try {
+        await identityService.verifyEmail(parsed.data.token);
+        response.status(200).json({ message: "Email verified. You can sign in." });
+      } catch (error) {
+        if (error instanceof InvalidActionTokenError) {
           sendApiError(
             response,
             request.requestId,
-            409,
-            "EMAIL_ALREADY_REGISTERED",
-            "An account with that email already exists.",
+            400,
+            "INVALID_ACTION_TOKEN",
+            "This link is invalid or has expired. Request a new email and try again.",
+          );
+          return;
+        }
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    "/resend-verification",
+    ensureSameOrigin,
+    verificationLimiter,
+    async (request, response) => {
+      const parsed = identityEmailRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
+        return;
+      }
+      try {
+        await identityService.requestEmailVerification(parsed.data.email);
+      } catch (error) {
+        if (!(error instanceof IdentityEmailDeliveryError)) {
+          throw error;
+        }
+        logEmailDeliveryError(request, error);
+      }
+      response.status(202).json({ message: genericActionMessage });
+    },
+  );
+
+  router.post(
+    "/password-reset/request",
+    ensureSameOrigin,
+    passwordResetLimiter,
+    async (request, response) => {
+      const parsed = identityEmailRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
+        return;
+      }
+      try {
+        await identityService.requestPasswordReset(parsed.data.email);
+      } catch (error) {
+        if (!(error instanceof IdentityEmailDeliveryError)) {
+          throw error;
+        }
+        logEmailDeliveryError(request, error);
+      }
+      response.status(202).json({ message: genericActionMessage });
+    },
+  );
+
+  router.post(
+    "/password-reset/complete",
+    ensureSameOrigin,
+    passwordResetLimiter,
+    async (request, response) => {
+      const parsed = resetPasswordRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
+        return;
+      }
+      try {
+        await identityService.resetPassword(
+          parsed.data.token,
+          parsed.data.password,
+        );
+        response.sendStatus(204);
+      } catch (error) {
+        if (error instanceof InvalidActionTokenError) {
+          sendApiError(
+            response,
+            request.requestId,
+            400,
+            "INVALID_ACTION_TOKEN",
+            "This link is invalid or has expired. Request a new email and try again.",
           );
           return;
         }
@@ -203,5 +314,13 @@ function setSessionCookie(
   response.cookie(SESSION_COOKIE_NAME, sessionToken, {
     ...sessionCookieOptions(secure),
     maxAge: SESSION_MAX_AGE_MS,
+  });
+}
+
+function logEmailDeliveryError(request: Request, error: IdentityEmailDeliveryError) {
+  console.error("Identity email delivery failed", {
+    requestId: request.requestId,
+    errorName:
+      error.cause instanceof Error ? error.cause.name : "UnknownEmailError",
   });
 }

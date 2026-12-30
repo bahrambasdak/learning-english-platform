@@ -25,12 +25,9 @@ The current foundation uses email/password credentials and database-backed opaqu
 - Cookie-authenticated auth mutations enforce the configured web origin when an `Origin` header is supplied.
 - Authenticated user status is checked when resolving a session.
 
-Before public registration is enabled, implement and test:
+Registration creates an unverified account and sends a single-use verification link. Login and session resolution require an active, verified account. Verification links expire after 24 hours. Password-reset links expire after one hour; successful reset revokes all existing sessions. Tokens are cryptographically random, stored only as SHA-256 hashes, and consumed transactionally. Verification and password-reset email requests use generic responses, a per-account cooldown, and distributed IP rate limits to reduce enumeration and abuse.
 
-- Email verification or equivalent identity proof.
-- Password reset with rate limiting.
-
-Do not treat the current foundation as production-ready account lifecycle management.
+Configure SMTP with `MAIL_SMTP_HOST` and `MAIL_FROM`; `MAIL_SMTP_PORT` defaults to 587, `MAIL_SMTP_SECURE` defaults to false, and SMTP credentials are optional but must be supplied together. When SMTP is unavailable, delivery fails and the issued token is revoked. Production registration cannot be enabled unless SMTP is configured. Account erasure remains unimplemented, so do not treat account lifecycle management as complete.
 
 Registration and login attempts use atomic PostgreSQL-backed fixed-window counters shared across API instances. Counter keys are HMAC-SHA256 digests of the route scope and client address; raw addresses are not stored. Configure `RATE_LIMIT_HMAC_SECRET` with at least 32 random characters in production. This does not replace abuse monitoring or account verification/recovery controls.
 

@@ -1,4 +1,5 @@
 import "dotenv/config";
+import nodemailer from "nodemailer";
 import { resolve } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "./generated/prisma/client.js";
@@ -13,6 +14,10 @@ import { RecordingService } from "./modules/practice/recording.service.js";
 import { ProfileService } from "./modules/profile/profile.service.js";
 import { PrismaProfileRepository } from "./modules/profile/prisma-profile.repository.js";
 import { PrismaIdentityRateLimiter } from "./modules/identity/identity-rate-limiter.js";
+import {
+  SmtpIdentityEmailSender,
+  UnavailableIdentityEmailSender,
+} from "./modules/identity/identity-email-sender.js";
 
 const port = Number(process.env["PORT"] ?? 4000);
 const connectionString = process.env["DATABASE_URL"];
@@ -40,6 +45,43 @@ if (
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),
 });
+const smtpHost = process.env["MAIL_SMTP_HOST"];
+const mailFrom = process.env["MAIL_FROM"];
+const smtpPort = Number(process.env["MAIL_SMTP_PORT"] ?? 587);
+const smtpUser = process.env["MAIL_SMTP_USER"];
+const smtpPassword = process.env["MAIL_SMTP_PASSWORD"];
+if (!Number.isInteger(smtpPort) || smtpPort < 1 || smtpPort > 65535) {
+  throw new Error("MAIL_SMTP_PORT must be a valid TCP port.");
+}
+if (Boolean(smtpUser) !== Boolean(smtpPassword)) {
+  throw new Error("MAIL_SMTP_USER and MAIL_SMTP_PASSWORD must be set together.");
+}
+const emailSender =
+  smtpHost && mailFrom
+    ? new SmtpIdentityEmailSender(
+        nodemailer.createTransport({
+          host: smtpHost,
+          port: smtpPort,
+          secure: process.env["MAIL_SMTP_SECURE"] === "true",
+          ...(smtpUser && smtpPassword
+            ? { auth: { user: smtpUser, pass: smtpPassword } }
+            : {}),
+        }),
+        mailFrom,
+      )
+    : new UnavailableIdentityEmailSender();
+const webOrigin = process.env["WEB_ORIGIN"] ?? "http://localhost:3000";
+const productionRegistrationRequested =
+  process.env["NODE_ENV"] === "production" &&
+  process.env["ALLOW_PUBLIC_REGISTRATION"] === "true";
+if (
+  productionRegistrationRequested &&
+  emailSender instanceof UnavailableIdentityEmailSender
+) {
+  throw new Error(
+    "SMTP settings must be configured before enabling public registration.",
+  );
+}
 const identityRateLimiter = new PrismaIdentityRateLimiter(
   prisma,
   rateLimitHmacSecret || "local-development-rate-limit-hmac-key",
@@ -47,6 +89,8 @@ const identityRateLimiter = new PrismaIdentityRateLimiter(
 const identityRepository = new PrismaIdentityRepository(prisma);
 const identityService = new IdentityService(
   identityRepository,
+  emailSender,
+  webOrigin,
 );
 const practiceService = new PracticeService(
   new PrismaPracticeRepository(prisma),
@@ -65,13 +109,17 @@ const app = createApp({
   recordingService,
   profileService,
   identityRateLimiter,
-  webOrigin: process.env["WEB_ORIGIN"] ?? "http://localhost:3000",
+  webOrigin,
+  registrationEnabled:
+    process.env["NODE_ENV"] !== "production" ||
+    productionRegistrationRequested,
 });
 
 const runCleanup = () => {
   void Promise.all([
     identityRepository.deleteExpiredSessions(new Date()),
     identityRateLimiter.deleteExpiredBuckets(),
+    identityRepository.deleteExpiredActionTokens(new Date()),
   ]).catch((error: unknown) => {
     console.error("Identity cleanup failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",

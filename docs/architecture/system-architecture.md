@@ -227,7 +227,7 @@ Baseline requirements:
 - Origin checks for cookie-authenticated mutations.
 - Account deletion and password reset state.
 
-Email verification and password reset remain prerequisites for public registration. Registration and login use shared database-backed rate limits, keyed with a production-configured HMAC secret.
+Registration requires email verification; password recovery uses expiring, single-use email tokens. Public registration requires SMTP configuration. Auth routes use shared database-backed rate limits, keyed with a production-configured HMAC secret.
 
 ## Data Flow
 

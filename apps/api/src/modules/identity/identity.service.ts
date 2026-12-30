@@ -4,6 +4,7 @@ import {
   scrypt as nodeScrypt,
   timingSafeEqual,
 } from "node:crypto";
+import type { IdentityEmailSender } from "./identity-email-sender.js";
 
 const PASSWORD_KEY_LENGTH = 64;
 const PASSWORD_SALT_LENGTH = 16;
@@ -17,20 +18,44 @@ export interface IdentityUser {
 
 export interface PersistedIdentityUser extends IdentityUser {
   status: "ACTIVE" | "SUSPENDED" | "DELETED";
+  emailVerifiedAt: Date | null;
 }
 
 export interface IdentityUserWithCredentials extends PersistedIdentityUser {
   passwordHash: string;
 }
 
+export type IdentityActionTokenPurpose =
+  | "EMAIL_VERIFICATION"
+  | "PASSWORD_RESET";
+
 export interface IdentityRepository {
   findUserByEmail(email: string): Promise<IdentityUserWithCredentials | null>;
-  createUserWithSession(input: {
+  createUnverifiedUser(input: {
     email: string;
     passwordHash: string;
-    tokenHash: string;
+    verificationTokenHash: string;
     expiresAt: Date;
   }): Promise<PersistedIdentityUser>;
+  createActionToken(input: {
+    userId: string;
+    purpose: IdentityActionTokenPurpose;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<void>;
+  hasRecentActionToken(
+    userId: string,
+    purpose: IdentityActionTokenPurpose,
+    since: Date,
+  ): Promise<boolean>;
+  verifyEmail(tokenHash: string, now: Date): Promise<boolean>;
+  resetPassword(
+    tokenHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<boolean>;
+  revokeActionToken(tokenHash: string, usedAt: Date): Promise<void>;
+  deleteExpiredActionTokens(now: Date): Promise<number>;
   createSession(input: {
     userId: string;
     tokenHash: string;
@@ -50,8 +75,12 @@ export interface AuthResult {
 }
 
 export interface IdentityServiceContract {
-  register(email: string, password: string): Promise<AuthResult>;
+  register(email: string, password: string): Promise<void>;
   login(email: string, password: string): Promise<AuthResult>;
+  verifyEmail(token: string): Promise<void>;
+  requestEmailVerification(email: string): Promise<void>;
+  requestPasswordReset(email: string): Promise<void>;
+  resetPassword(token: string, password: string): Promise<void>;
   getSessionUser(sessionToken: string): Promise<IdentityUser | null>;
   logout(sessionToken: string): Promise<void>;
 }
@@ -70,33 +99,96 @@ export class InvalidCredentialsError extends Error {
   }
 }
 
+export class InvalidActionTokenError extends Error {
+  constructor() {
+    super("The link is invalid or has expired.");
+    this.name = "InvalidActionTokenError";
+  }
+}
+
 export class IdentityService implements IdentityServiceContract {
+  private static readonly VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+  private static readonly PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+  private static readonly ACTION_EMAIL_COOLDOWN_MS = 60 * 1000;
+
   constructor(
     private readonly repository: IdentityRepository,
+    private readonly emailSender: IdentityEmailSender,
+    private readonly webOrigin: string,
     private readonly now: () => Date = () => new Date(),
     private readonly createToken: () => string = () =>
       randomBytes(32).toString("base64url"),
   ) {}
 
-  async register(email: string, password: string): Promise<AuthResult> {
+  async register(email: string, password: string): Promise<void> {
     const normalizedEmail = normalizeEmail(email);
-    const existingUser = await this.repository.findUserByEmail(normalizedEmail);
-    if (existingUser) {
-      throw new EmailAlreadyRegisteredError();
+    const token = this.createToken();
+    let user: PersistedIdentityUser;
+    try {
+      user = await this.repository.createUnverifiedUser({
+        email: normalizedEmail,
+        passwordHash: await hashPassword(password),
+        verificationTokenHash: hashSessionToken(token),
+        expiresAt: new Date(
+          this.now().getTime() + IdentityService.VERIFICATION_TTL_MS,
+        ),
+      });
+    } catch (error) {
+      if (error instanceof EmailAlreadyRegisteredError) {
+        return;
+      }
+      throw error;
     }
 
-    const sessionToken = this.createToken();
-    const user = await this.repository.createUserWithSession({
-      email: normalizedEmail,
-      passwordHash: await hashPassword(password),
-      tokenHash: hashSessionToken(sessionToken),
-      expiresAt: new Date(this.now().getTime() + SESSION_TTL_MS),
-    });
+    await this.deliverActionEmail(
+      token,
+      () =>
+        this.emailSender.sendVerificationEmail(
+          user.email,
+          this.actionUrl("/verify-email", token),
+        ),
+    );
+  }
 
-    return {
-      user: { id: user.id, email: user.email },
-      sessionToken,
-    };
+  async verifyEmail(token: string): Promise<void> {
+    const verified = await this.repository.verifyEmail(
+      hashSessionToken(token),
+      this.now(),
+    );
+    if (!verified) {
+      throw new InvalidActionTokenError();
+    }
+  }
+
+  async requestEmailVerification(email: string): Promise<void> {
+    const user = await this.repository.findUserByEmail(normalizeEmail(email));
+    if (!user || user.status !== "ACTIVE" || user.emailVerifiedAt) {
+      return;
+    }
+    const now = this.now();
+    if (
+      await this.repository.hasRecentActionToken(
+        user.id,
+        "EMAIL_VERIFICATION",
+        new Date(now.getTime() - IdentityService.ACTION_EMAIL_COOLDOWN_MS),
+      )
+    ) {
+      return;
+    }
+
+    const token = this.createToken();
+    await this.repository.createActionToken({
+      userId: user.id,
+      purpose: "EMAIL_VERIFICATION",
+      tokenHash: hashSessionToken(token),
+      expiresAt: new Date(now.getTime() + IdentityService.VERIFICATION_TTL_MS),
+    });
+    await this.deliverActionEmail(token, () =>
+      this.emailSender.sendVerificationEmail(
+        user.email,
+        this.actionUrl("/verify-email", token),
+      ),
+    );
   }
 
   async login(email: string, password: string): Promise<AuthResult> {
@@ -107,11 +199,61 @@ export class IdentityService implements IdentityServiceContract {
     }
 
     const passwordMatches = await verifyPassword(password, user.passwordHash);
-    if (!passwordMatches || user.status !== "ACTIVE") {
+    if (
+      !passwordMatches ||
+      user.status !== "ACTIVE" ||
+      user.emailVerifiedAt === null
+    ) {
       throw new InvalidCredentialsError();
     }
 
     return this.createSession(user);
+  }
+
+  async requestPasswordReset(email: string): Promise<void> {
+    const user = await this.repository.findUserByEmail(normalizeEmail(email));
+    if (
+      !user ||
+      user.status !== "ACTIVE" ||
+      user.emailVerifiedAt === null
+    ) {
+      return;
+    }
+    const now = this.now();
+    if (
+      await this.repository.hasRecentActionToken(
+        user.id,
+        "PASSWORD_RESET",
+        new Date(now.getTime() - IdentityService.ACTION_EMAIL_COOLDOWN_MS),
+      )
+    ) {
+      return;
+    }
+
+    const token = this.createToken();
+    await this.repository.createActionToken({
+      userId: user.id,
+      purpose: "PASSWORD_RESET",
+      tokenHash: hashSessionToken(token),
+      expiresAt: new Date(now.getTime() + IdentityService.PASSWORD_RESET_TTL_MS),
+    });
+    await this.deliverActionEmail(token, () =>
+      this.emailSender.sendPasswordResetEmail(
+        user.email,
+        this.actionUrl("/reset-password", token),
+      ),
+    );
+  }
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    const reset = await this.repository.resetPassword(
+      hashSessionToken(token),
+      await hashPassword(password),
+      this.now(),
+    );
+    if (!reset) {
+      throw new InvalidActionTokenError();
+    }
   }
 
   getSessionUser(sessionToken: string): Promise<IdentityUser | null> {
@@ -142,6 +284,27 @@ export class IdentityService implements IdentityServiceContract {
       user: { id: user.id, email: user.email },
       sessionToken,
     };
+  }
+
+  private actionUrl(path: string, token: string): string {
+    const url = new URL(path, this.webOrigin);
+    url.searchParams.set("token", token);
+    return url.toString();
+  }
+
+  private async deliverActionEmail(
+    token: string,
+    send: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await send();
+    } catch (error) {
+      await this.repository.revokeActionToken(
+        hashSessionToken(token),
+        this.now(),
+      );
+      throw error;
+    }
   }
 }
 
