@@ -31,7 +31,7 @@ Do not mark a feature complete solely because the UI works.
 - Define environment configuration.
 - Establish authenticated user identity.
 - Establish shared error and validation helpers.
-- Current status: email/password auth, revocable cookie sessions, API validation, and minimal login/register UI are implemented. Email verification, password reset, and distributed auth rate limiting remain open.
+- Current status: email/password auth, revocable cookie sessions, API validation, shared database-backed login/registration rate limits, and minimal login/register UI are implemented. Email verification and password reset remain open.
 
 ### Slice 2: Practice Session Foundation
 

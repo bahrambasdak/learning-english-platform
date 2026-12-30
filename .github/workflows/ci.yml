@@ -39,6 +39,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter api db:generate
       - run: pnpm --filter api db:deploy
       - run: pnpm typecheck
       - run: pnpm lint

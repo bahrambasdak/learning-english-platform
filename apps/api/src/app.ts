@@ -11,6 +11,8 @@ import type { RecordingServiceContract } from "./modules/practice/recording.serv
 import { sendApiError } from "./shared/api-error.js";
 import { createProfileRouter } from "./modules/profile/profile.routes.js";
 import type { ProfileServiceContract } from "./modules/profile/profile.service.js";
+import type { IdentityRateLimiter } from "./modules/identity/identity-rate-limiter.js";
+import { InMemoryIdentityRateLimiter } from "./modules/identity/identity-rate-limiter.js";
 
 export const healthResponseSchema = z.object({
   status: z.literal("ok"),
@@ -32,6 +34,7 @@ interface AppOptions {
   webOrigin?: string;
   registrationEnabled?: boolean;
   profileService?: ProfileServiceContract;
+  identityRateLimiter?: IdentityRateLimiter;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -80,6 +83,8 @@ export function createApp(options: AppOptions = {}): Express {
       createIdentityRouter(options.identityService, {
         webOrigin,
         secureCookies: process.env["NODE_ENV"] === "production",
+        rateLimiter:
+          options.identityRateLimiter ?? new InMemoryIdentityRateLimiter(),
         registrationEnabled:
           options.registrationEnabled ??
           (process.env["NODE_ENV"] !== "production" ||

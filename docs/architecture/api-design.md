@@ -58,7 +58,7 @@ Revokes the current session and clears the session cookie. The operation is safe
 - Session lifetime is seven days. The cookie is `HttpOnly`, `SameSite=Lax`, path `/`, and `Secure` in production.
 - Cookie-authenticated auth mutations reject a supplied `Origin` that does not match configured `WEB_ORIGIN`; CORS credentials are allowed only for that origin.
 - No auth endpoint accepts a caller-supplied `userId`.
-- Email verification, password reset, and distributed rate limiting remain required before public launch.
+- Email verification and password reset remain required before public launch. Registration and login have shared PostgreSQL-backed rate limits; a production `RATE_LIMIT_HMAC_SECRET` is required.
 
 All protected routes must authenticate the session and derive ownership from the authenticated identity. Never trust a user ID supplied by the browser.
 

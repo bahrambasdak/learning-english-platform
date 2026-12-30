@@ -24,11 +24,11 @@ The current foundation is suitable for continued development and controlled loca
 
 ### High priority: Public account lifecycle protections are incomplete
 
-The API now has basic registration/login attempt limiting and production registration is disabled unless explicitly enabled. However, rate limits are held in process memory and do not coordinate across API replicas or restarts. There is no email verification, password reset, or recovery flow.
+The API now has atomic PostgreSQL-backed registration/login attempt limits shared across instances. Production requires a dedicated HMAC secret, and registration is disabled unless explicitly enabled. There is no email verification, password reset, or recovery flow.
 
 **Impact:** Enabling public registration or running multiple API instances without additional protections creates account abuse and recovery risks.
 
-**Next steps:** Implement verified email ownership and reset flows; use shared/distributed rate limiting; add abuse monitoring and tests. Keep public registration disabled until these are deployed.
+**Next steps:** Implement verified email ownership and reset flows; add abuse monitoring and tests. Keep public registration disabled until these are deployed.
 
 ### High priority: Production recording storage is not implemented
 
@@ -56,11 +56,11 @@ There are no transcription/analysis providers, database-backed job queue, worker
 
 ### Medium priority: Database integration coverage is missing
 
-The current backend suite has unit tests and mocked HTTP-route tests, but no isolated PostgreSQL integration suite validating real Prisma queries, migrations, transaction behavior, or ownership constraints.
+The backend now has an isolated PostgreSQL repository integration suite for identity, ownership-scoped sessions, recordings, profile updates, and concurrent rate limits. It does not yet exercise the complete HTTP-to-database stack or workflows for modules that do not exist.
 
-**Impact:** Passing unit tests cannot detect schema/repository mismatches or real database concurrency behavior.
+**Impact:** Passing repository tests cannot detect API wiring problems, and unimplemented learning modules have no persistence coverage yet.
 
-**Next steps:** Add an isolated test database in CI and integration tests for authentication, ownership, recording transitions/deletion, and profile persistence.
+**Next steps:** Add authenticated HTTP-to-database tests and extend integration coverage as transcript, learning-record, review, and deletion modules are implemented.
 
 ### Medium priority: End-to-end coverage is narrow
 
@@ -101,4 +101,4 @@ The local Playwright browser download was blocked by an HTTP 403 from the browse
 
 ## Readiness Recommendation
 
-Continue feature work with public registration disabled. Before production launch, require durable recording storage, distributed rate limiting, email verification and password recovery, database-backed integration coverage, and explicit data deletion/retention workflows. Before claiming the learning MVP is complete, implement transcript analysis, learning records, reviews, progress, and deterministic end-to-end coverage for the user journey.
+Continue feature work with public registration disabled. Before production launch, require durable recording storage, email verification and password recovery, end-to-end database-backed API coverage, and explicit data deletion/retention workflows. Before claiming the learning MVP is complete, implement transcript analysis, learning records, reviews, progress, and deterministic end-to-end coverage for the user journey.

@@ -12,6 +12,7 @@ import { PrismaRecordingRepository } from "./modules/practice/prisma-recording.r
 import { RecordingService } from "./modules/practice/recording.service.js";
 import { ProfileService } from "./modules/profile/profile.service.js";
 import { PrismaProfileRepository } from "./modules/profile/prisma-profile.repository.js";
+import { PrismaIdentityRateLimiter } from "./modules/identity/identity-rate-limiter.js";
 
 const port = Number(process.env["PORT"] ?? 4000);
 const connectionString = process.env["DATABASE_URL"];
@@ -26,9 +27,23 @@ if (process.env["NODE_ENV"] === "production") {
   );
 }
 
+const rateLimitHmacSecret = process.env["RATE_LIMIT_HMAC_SECRET"]?.trim();
+if (
+  process.env["NODE_ENV"] === "production" &&
+  (!rateLimitHmacSecret || rateLimitHmacSecret.length < 32)
+) {
+  throw new Error(
+    "RATE_LIMIT_HMAC_SECRET must contain at least 32 characters in production.",
+  );
+}
+
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),
 });
+const identityRateLimiter = new PrismaIdentityRateLimiter(
+  prisma,
+  rateLimitHmacSecret || "local-development-rate-limit-hmac-key",
+);
 const identityRepository = new PrismaIdentityRepository(prisma);
 const identityService = new IdentityService(
   identityRepository,
@@ -49,13 +64,22 @@ const app = createApp({
   practiceService,
   recordingService,
   profileService,
+  identityRateLimiter,
   webOrigin: process.env["WEB_ORIGIN"] ?? "http://localhost:3000",
 });
 
-void identityRepository.deleteExpiredSessions(new Date());
-const sessionCleanup = setInterval(() => {
-  void identityRepository.deleteExpiredSessions(new Date());
-}, 60 * 60 * 1000);
+const runCleanup = () => {
+  void Promise.all([
+    identityRepository.deleteExpiredSessions(new Date()),
+    identityRateLimiter.deleteExpiredBuckets(),
+  ]).catch((error: unknown) => {
+    console.error("Identity cleanup failed", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+  });
+};
+runCleanup();
+const sessionCleanup = setInterval(runCleanup, 60 * 60 * 1000);
 sessionCleanup.unref();
 
 const server = app.listen(port, () => {

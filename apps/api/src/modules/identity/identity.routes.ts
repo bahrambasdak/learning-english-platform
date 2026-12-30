@@ -19,6 +19,7 @@ import {
   createAuthenticationMiddleware,
   sessionCookieOptions,
 } from "./identity.middleware.js";
+import type { IdentityRateLimiter } from "./identity-rate-limiter.js";
 import {
   readSessionCookie,
   SESSION_COOKIE_NAME,
@@ -32,24 +33,24 @@ interface IdentityRouterOptions {
   registrationEnabled?: boolean;
 }
 
-interface RateLimitEntry {
-  count: number;
-  resetAt: number;
-}
-
-function createRateLimiter(limit: number, windowMs: number) {
-  const entries = new Map<string, RateLimitEntry>();
-
-  return (request: Request, response: Response, next: () => void) => {
-    const key = request.ip || request.socket.remoteAddress || "unknown";
-    const now = Date.now();
-    const entry = entries.get(key);
-    if (!entry || entry.resetAt <= now) {
-      entries.set(key, { count: 1, resetAt: now + windowMs });
-      next();
-      return;
-    }
-    if (entry.count >= limit) {
+export function createIdentityRouter(
+  identityService: IdentityServiceContract,
+  options: IdentityRouterOptions & { rateLimiter: IdentityRateLimiter },
+): Router {
+  const router = Router();
+  const registrationEnabled = options.registrationEnabled ?? true;
+  const createRateLimiter = (
+    scope: "login" | "registration",
+    limit: number,
+  ): RequestHandler => async (request, response, next) => {
+    const identifier = request.ip || request.socket.remoteAddress || "unknown";
+    const allowed = await options.rateLimiter.consume(
+      scope,
+      identifier,
+      limit,
+      15 * 60 * 1000,
+    );
+    if (!allowed) {
       sendApiError(
         response,
         request.requestId,
@@ -59,24 +60,14 @@ function createRateLimiter(limit: number, windowMs: number) {
       );
       return;
     }
-    entry.count += 1;
     next();
   };
-}
-
-export function createIdentityRouter(
-  identityService: IdentityServiceContract,
-  options: IdentityRouterOptions,
-): Router {
-  const router = Router();
-  const registrationEnabled = options.registrationEnabled ?? true;
-  const registrationLimiter = createRateLimiter(5, 15 * 60 * 1000);
-  const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
+  const registrationLimiter = createRateLimiter("registration", 5);
+  const loginLimiter = createRateLimiter("login", 10);
   router.use((_request, response, next) => {
     response.setHeader("Cache-Control", "no-store");
     next();
-    },
-  );
+  });
   const ensureSameOrigin: RequestHandler = (request, response, next) => {
     const origin = request.get("origin");
     if (origin && origin !== options.webOrigin) {
@@ -112,31 +103,31 @@ export function createIdentityRouter(
         return;
       }
       const parsed = registerRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      sendValidationError(request, response, parsed.error.issues);
-      return;
-    }
-
-    try {
-      const result = await identityService.register(
-        parsed.data.email,
-        parsed.data.password,
-      );
-      setSessionCookie(response, result.sessionToken, options.secureCookies);
-      response.status(201).json({ user: result.user });
-    } catch (error) {
-      if (error instanceof EmailAlreadyRegisteredError) {
-        sendApiError(
-          response,
-          request.requestId,
-          409,
-          "EMAIL_ALREADY_REGISTERED",
-          "An account with that email already exists.",
-        );
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
         return;
       }
-      throw error;
-    }
+
+      try {
+        const result = await identityService.register(
+          parsed.data.email,
+          parsed.data.password,
+        );
+        setSessionCookie(response, result.sessionToken, options.secureCookies);
+        response.status(201).json({ user: result.user });
+      } catch (error) {
+        if (error instanceof EmailAlreadyRegisteredError) {
+          sendApiError(
+            response,
+            request.requestId,
+            409,
+            "EMAIL_ALREADY_REGISTERED",
+            "An account with that email already exists.",
+          );
+          return;
+        }
+        throw error;
+      }
     },
   );
 
@@ -145,32 +136,32 @@ export function createIdentityRouter(
     ensureSameOrigin,
     loginLimiter,
     async (request, response) => {
-    const parsed = loginRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      sendValidationError(request, response, parsed.error.issues);
-      return;
-    }
-
-    try {
-      const result = await identityService.login(
-        parsed.data.email,
-        parsed.data.password,
-      );
-      setSessionCookie(response, result.sessionToken, options.secureCookies);
-      response.status(200).json({ user: result.user });
-    } catch (error) {
-      if (error instanceof InvalidCredentialsError) {
-        sendApiError(
-          response,
-          request.requestId,
-          401,
-          "INVALID_CREDENTIALS",
-          "The email or password is incorrect.",
-        );
+      const parsed = loginRequestSchema.safeParse(request.body);
+      if (!parsed.success) {
+        sendValidationError(request, response, parsed.error.issues);
         return;
       }
-      throw error;
-    }
+
+      try {
+        const result = await identityService.login(
+          parsed.data.email,
+          parsed.data.password,
+        );
+        setSessionCookie(response, result.sessionToken, options.secureCookies);
+        response.status(200).json({ user: result.user });
+      } catch (error) {
+        if (error instanceof InvalidCredentialsError) {
+          sendApiError(
+            response,
+            request.requestId,
+            401,
+            "INVALID_CREDENTIALS",
+            "The email or password is incorrect.",
+          );
+          return;
+        }
+        throw error;
+      }
     },
   );
 

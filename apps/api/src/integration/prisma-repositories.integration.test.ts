@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.js";
@@ -7,6 +8,7 @@ import { EmailAlreadyRegisteredError } from "../modules/identity/identity.servic
 import { PrismaPracticeRepository } from "../modules/practice/prisma-practice.repository.js";
 import { PrismaRecordingRepository } from "../modules/practice/prisma-recording.repository.js";
 import { PrismaProfileRepository } from "../modules/profile/prisma-profile.repository.js";
+import { PrismaIdentityRateLimiter } from "../modules/identity/identity-rate-limiter.js";
 
 function getSafeTestDatabaseUrl(): string {
   const connectionString = process.env["TEST_DATABASE_URL"];
@@ -39,6 +41,8 @@ const identityRepository = new PrismaIdentityRepository(prisma);
 const practiceRepository = new PrismaPracticeRepository(prisma);
 const recordingRepository = new PrismaRecordingRepository(prisma);
 const profileRepository = new PrismaProfileRepository(prisma);
+const rateLimitSecret = "integration-test-rate-limit-secret-at-least-32";
+const rateLimitKeys = new Set<string>();
 
 let userId: string;
 let scenarioId: string;
@@ -74,6 +78,12 @@ describe("Prisma repository integration", () => {
   });
 
   afterEach(async () => {
+    if (rateLimitKeys.size > 0) {
+      await prisma.authRateLimitBucket.deleteMany({
+        where: { key: { in: [...rateLimitKeys] } },
+      });
+      rateLimitKeys.clear();
+    }
     await prisma.recording.deleteMany({
       where: { session: { is: { userId: { in: trackedUserIds } } } },
     });
@@ -226,5 +236,36 @@ describe("Prisma repository integration", () => {
       primaryGoal: "TECHNICAL_INTERVIEW",
     });
     expect(await profileRepository.getProfile(userId)).toEqual(updated);
+  });
+
+  it("enforces atomic rate limits across independent API instances", async () => {
+    const identifier = `127.0.0.1-${randomUUID()}`;
+    const key = createHmac("sha256", rateLimitSecret)
+      .update(`login:${identifier}`)
+      .digest("hex");
+    rateLimitKeys.add(key);
+    const firstInstance = new PrismaIdentityRateLimiter(
+      prisma,
+      rateLimitSecret,
+    );
+    const secondInstance = new PrismaIdentityRateLimiter(
+      prisma,
+      rateLimitSecret,
+    );
+
+    const attempts = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        (index % 2 === 0 ? firstInstance : secondInstance).consume(
+          "login",
+          identifier,
+          5,
+          60_000,
+        ),
+      ),
+    );
+
+    expect(attempts.filter(Boolean)).toHaveLength(5);
+    expect(attempts.filter((allowed) => !allowed)).toHaveLength(7);
+    expect(await prisma.authRateLimitBucket.count({ where: { key } })).toBe(1);
   });
 });

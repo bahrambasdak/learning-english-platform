@@ -98,6 +98,14 @@ model UserSession {
   @@index([expiresAt])
 }
 
+model AuthRateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 enum UserStatus {
   ACTIVE
   SUSPENDED

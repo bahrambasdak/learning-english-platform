@@ -27,13 +27,12 @@ The current foundation uses email/password credentials and database-backed opaqu
 
 Before public registration is enabled, implement and test:
 
-- Secure password or passwordless authentication.
 - Email verification or equivalent identity proof.
 - Password reset with rate limiting.
-- Distributed rate limiting for registration and login.
-- Cleanup of expired sessions.
 
 Do not treat the current foundation as production-ready account lifecycle management.
+
+Registration and login attempts use atomic PostgreSQL-backed fixed-window counters shared across API instances. Counter keys are HMAC-SHA256 digests of the route scope and client address; raw addresses are not stored. Configure `RATE_LIMIT_HMAC_SECRET` with at least 32 random characters in production. This does not replace abuse monitoring or account verification/recovery controls.
 
 Do not implement custom cryptography for passwords. Use the platform or established libraries.
 
