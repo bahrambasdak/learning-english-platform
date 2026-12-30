@@ -92,6 +92,13 @@ export class PrismaIdentityRepository implements IdentityRepository {
       data: { revokedAt },
     });
   }
+
+  async deleteExpiredSessions(now: Date): Promise<number> {
+    const result = await this.prisma.userSession.deleteMany({
+      where: { expiresAt: { lte: now } },
+    });
+    return result.count;
+  }
 }
 
 function isUniqueConstraintError(error: unknown): boolean {

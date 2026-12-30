@@ -80,6 +80,17 @@ class InMemoryIdentityRepository implements IdentityRepository {
       session.revokedAt = revokedAt;
     }
   }
+
+  async deleteExpiredSessions(now: Date): Promise<number> {
+    let deleted = 0;
+    for (const [tokenHash, session] of this.sessions) {
+      if (session.expiresAt <= now) {
+        this.sessions.delete(tokenHash);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
 }
 
 describe("IdentityService", () => {

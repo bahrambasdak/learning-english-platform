@@ -9,3 +9,5 @@ coverage/
 .vercel
 graphify-out/
 /apps/api/--template/
+test-results/
+playwright-report/

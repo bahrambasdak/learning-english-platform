@@ -1,5 +1,6 @@
 import {
   Router,
+  type Request,
   type RequestHandler,
   type Response,
 } from "express";
@@ -28,6 +29,39 @@ const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 interface IdentityRouterOptions {
   webOrigin: string;
   secureCookies: boolean;
+  registrationEnabled?: boolean;
+}
+
+interface RateLimitEntry {
+  count: number;
+  resetAt: number;
+}
+
+function createRateLimiter(limit: number, windowMs: number) {
+  const entries = new Map<string, RateLimitEntry>();
+
+  return (request: Request, response: Response, next: () => void) => {
+    const key = request.ip || request.socket.remoteAddress || "unknown";
+    const now = Date.now();
+    const entry = entries.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entries.set(key, { count: 1, resetAt: now + windowMs });
+      next();
+      return;
+    }
+    if (entry.count >= limit) {
+      sendApiError(
+        response,
+        request.requestId,
+        429,
+        "RATE_LIMITED",
+        "Too many attempts. Please try again later.",
+      );
+      return;
+    }
+    entry.count += 1;
+    next();
+  };
 }
 
 export function createIdentityRouter(
@@ -35,10 +69,14 @@ export function createIdentityRouter(
   options: IdentityRouterOptions,
 ): Router {
   const router = Router();
+  const registrationEnabled = options.registrationEnabled ?? true;
+  const registrationLimiter = createRateLimiter(5, 15 * 60 * 1000);
+  const loginLimiter = createRateLimiter(10, 15 * 60 * 1000);
   router.use((_request, response, next) => {
     response.setHeader("Cache-Control", "no-store");
     next();
-  });
+    },
+  );
   const ensureSameOrigin: RequestHandler = (request, response, next) => {
     const origin = request.get("origin");
     if (origin && origin !== options.webOrigin) {
@@ -58,8 +96,22 @@ export function createIdentityRouter(
     options.secureCookies,
   );
 
-  router.post("/register", ensureSameOrigin, async (request, response) => {
-    const parsed = registerRequestSchema.safeParse(request.body);
+  router.post(
+    "/register",
+    ensureSameOrigin,
+    registrationLimiter,
+    async (request, response) => {
+      if (!registrationEnabled) {
+        sendApiError(
+          response,
+          request.requestId,
+          403,
+          "REGISTRATION_DISABLED",
+          "Account registration is temporarily unavailable.",
+        );
+        return;
+      }
+      const parsed = registerRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(request, response, parsed.error.issues);
       return;
@@ -85,9 +137,14 @@ export function createIdentityRouter(
       }
       throw error;
     }
-  });
+    },
+  );
 
-  router.post("/login", ensureSameOrigin, async (request, response) => {
+  router.post(
+    "/login",
+    ensureSameOrigin,
+    loginLimiter,
+    async (request, response) => {
     const parsed = loginRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(request, response, parsed.error.issues);
@@ -114,7 +171,8 @@ export function createIdentityRouter(
       }
       throw error;
     }
-  });
+    },
+  );
 
   router.get("/me", authenticated, (request, response) => {
     if (!request.authenticatedUser) {

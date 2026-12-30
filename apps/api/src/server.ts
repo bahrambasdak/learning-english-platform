@@ -10,6 +10,8 @@ import { PracticeService } from "./modules/practice/practice.service.js";
 import { LocalRecordingStorage } from "./modules/practice/local-recording-storage.js";
 import { PrismaRecordingRepository } from "./modules/practice/prisma-recording.repository.js";
 import { RecordingService } from "./modules/practice/recording.service.js";
+import { ProfileService } from "./modules/profile/profile.service.js";
+import { PrismaProfileRepository } from "./modules/profile/prisma-profile.repository.js";
 
 const port = Number(process.env["PORT"] ?? 4000);
 const connectionString = process.env["DATABASE_URL"];
@@ -27,8 +29,9 @@ if (process.env["NODE_ENV"] === "production") {
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString }),
 });
+const identityRepository = new PrismaIdentityRepository(prisma);
 const identityService = new IdentityService(
-  new PrismaIdentityRepository(prisma),
+  identityRepository,
 );
 const practiceService = new PracticeService(
   new PrismaPracticeRepository(prisma),
@@ -40,12 +43,20 @@ const recordingService = new RecordingService(
   new PrismaRecordingRepository(prisma),
   recordingStorage,
 );
+const profileService = new ProfileService(new PrismaProfileRepository(prisma));
 const app = createApp({
   identityService,
   practiceService,
   recordingService,
+  profileService,
   webOrigin: process.env["WEB_ORIGIN"] ?? "http://localhost:3000",
 });
+
+void identityRepository.deleteExpiredSessions(new Date());
+const sessionCleanup = setInterval(() => {
+  void identityRepository.deleteExpiredSessions(new Date());
+}, 60 * 60 * 1000);
+sessionCleanup.unref();
 
 const server = app.listen(port, () => {
   console.log(`API listening on http://localhost:${port}`);

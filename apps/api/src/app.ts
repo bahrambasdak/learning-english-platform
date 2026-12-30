@@ -9,6 +9,8 @@ import type { PracticeServiceContract } from "./modules/practice/practice.servic
 import { createRecordingRouter } from "./modules/practice/recording.routes.js";
 import type { RecordingServiceContract } from "./modules/practice/recording.service.js";
 import { sendApiError } from "./shared/api-error.js";
+import { createProfileRouter } from "./modules/profile/profile.routes.js";
+import type { ProfileServiceContract } from "./modules/profile/profile.service.js";
 
 export const healthResponseSchema = z.object({
   status: z.literal("ok"),
@@ -28,6 +30,8 @@ interface AppOptions {
   practiceService?: PracticeServiceContract;
   recordingService?: RecordingServiceContract;
   webOrigin?: string;
+  registrationEnabled?: boolean;
+  profileService?: ProfileServiceContract;
 }
 
 export function createApp(options: AppOptions = {}): Express {
@@ -76,6 +80,10 @@ export function createApp(options: AppOptions = {}): Express {
       createIdentityRouter(options.identityService, {
         webOrigin,
         secureCookies: process.env["NODE_ENV"] === "production",
+        registrationEnabled:
+          options.registrationEnabled ??
+          (process.env["NODE_ENV"] !== "production" ||
+            process.env["ALLOW_PUBLIC_REGISTRATION"] === "true"),
       }),
     );
   }
@@ -85,6 +93,20 @@ export function createApp(options: AppOptions = {}): Express {
       "/api/v1",
       createPracticeRouter(
         options.practiceService,
+        options.identityService,
+        {
+          webOrigin,
+          secureCookies: process.env["NODE_ENV"] === "production",
+        },
+      ),
+    );
+  }
+
+  if (options.identityService && options.profileService) {
+    app.use(
+      "/api/v1",
+      createProfileRouter(
+        options.profileService,
         options.identityService,
         {
           webOrigin,

@@ -41,6 +41,7 @@ export interface IdentityRepository {
     now: Date,
   ): Promise<IdentityUser | null>;
   revokeSession(tokenHash: string, revokedAt: Date): Promise<void>;
+  deleteExpiredSessions(now: Date): Promise<number>;
 }
 
 export interface AuthResult {

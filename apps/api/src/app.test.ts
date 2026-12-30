@@ -146,6 +146,43 @@ describe("identity routes", () => {
     expect(identityService.getSessionUser).toHaveBeenCalledWith(sessionToken);
   });
 
+  it("can disable public registration", async () => {
+    const identityService = createIdentityService();
+    const response = await request(
+      createApp({ identityService, registrationEnabled: false }),
+    )
+      .post("/api/v1/auth/register")
+      .send({
+        email: user.email,
+        password: "a-secure-password",
+      });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe("REGISTRATION_DISABLED");
+    expect(identityService.register).not.toHaveBeenCalled();
+  });
+
+  it("rate limits repeated login attempts", async () => {
+    const identityService = createIdentityService();
+    identityService.login = vi
+      .fn()
+      .mockRejectedValue(new InvalidCredentialsError());
+    const app = createApp({ identityService });
+
+    let lastStatus = 0;
+    for (let attempt = 0; attempt < 11; attempt += 1) {
+      const response = await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: user.email, password: "incorrect-password" });
+      lastStatus = response.status;
+      if (attempt < 10) {
+        expect(response.status).toBe(401);
+      }
+    }
+
+    expect(lastStatus).toBe(429);
+  });
+
   it("revokes the current session and clears its cookie on logout", async () => {
     const identityService = createIdentityService();
     const response = await request(createApp({ identityService }))

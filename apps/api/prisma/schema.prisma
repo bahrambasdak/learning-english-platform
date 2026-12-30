@@ -19,11 +19,22 @@ model User {
   status           UserStatus        @default(ACTIVE)
   sessions         UserSession[]
   learningSessions LearningSession[]
+  profile          UserProfile?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   deletedAt        DateTime?
 
   @@index([status, createdAt])
+}
+
+model UserProfile {
+  userId              String              @id
+  currentLevelEstimate CefrEstimate?
+  targetLevel          CefrEstimate?
+  primaryGoal          PrimaryLearningGoal?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model PracticeScenario {
@@ -123,4 +134,21 @@ enum RecordingRetentionStatus {
   DELETION_PENDING
   DELETION_FAILED
   DELETED
+}
+
+enum CefrEstimate {
+  A1
+  A2
+  B1
+  B2
+  C1
+  C2
+}
+
+enum PrimaryLearningGoal {
+  TECHNICAL_INTERVIEW
+  PROJECT_EXPLANATION
+  PROFESSIONAL_MEETING
+  REMOTE_WORK
+  EVERYDAY_COMMUNICATION
 }
